@@ -1,7 +1,7 @@
 const ui = @import("chezui");
 
 pub const Node = opaque {};
-pub const Role = enum(c_int) { application, window, group, button, toggle, radio, checkbox, slider, meter, tab_list, tab, tab_panel, label, entry, spin_button, form, select, list_box, option, combobox, dialog, alert_dialog, image, separator, notification, toolbar, link };
+pub const Role = enum(c_int) { application, window, group, button, toggle, radio, checkbox, slider, meter, tab_list, tab, tab_panel, label, entry, spin_button, form, select, list_box, option, combobox, dialog, alert_dialog, image, separator, notification, toolbar, link, tooltip, menu, menu_item, table, table_row, column_header, table_cell, scroll_area };
 pub extern fn chez_description(node: *Node, text: [*:0]const u8) void;
 pub extern fn chez_text(node: *Node, text: [*:0]const u8, caret: c_int) void;
 pub extern fn chez_multiline_text(node: *Node, text: [*:0]const u8, caret: c_int) void;
@@ -59,12 +59,22 @@ pub fn add(parent: *Node, info: ui.AccessibleNode, id: c_uint) *Node {
         .notification => .notification,
         .toolbar => .toolbar,
         .link => .link,
+        .tooltip => .tooltip,
+        .menu => .menu,
+        .menu_item => .menu_item,
+        .table => .table,
+        .table_row => .table_row,
+        .column_header => .column_header,
+        .table_cell => .table_cell,
+        .scroll_area => .scroll_area,
     };
     const child = chez_node(parent, role, info.name.ptr, id);
     update(child, info);
     return child;
 }
+extern fn chez_name(node: *Node, name: [*:0]const u8) void;
 pub fn update(node: *Node, info: ui.AccessibleNode) void {
+    chez_name(node, info.name.ptr);
     chez_validation(node, info.required, info.invalid);
     if (info.selected) |selected| chez_selected(node, selected);
     if (info.expanded) |open| chez_expanded(node, open);

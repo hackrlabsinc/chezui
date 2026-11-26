@@ -6,17 +6,17 @@
 - [x] [Badge](https://coss.com/ui/docs/components/badge.md): A small status indicator or label component.
 - [x] [Breadcrumb](https://coss.com/ui/docs/components/breadcrumb.md): Displays the path to the current resource using a hierarchy of links.
 - [x] [Button](https://coss.com/ui/docs/components/button.md): A button or a component that looks like a button.
-- [ ] [Calendar](https://coss.com/ui/docs/components/calendar.md): A date picker for selecting single dates, ranges, or multiple dates.
+- [x] [Calendar](https://coss.com/ui/docs/components/calendar.md): A date picker for selecting single dates, ranges, or multiple dates.
 - [x] [Card](https://coss.com/ui/docs/components/card.md): A content container for grouping related information.
 - [x] [Checkbox](https://coss.com/ui/docs/components/checkbox.md): A binary toggle input for selecting one or multiple options.
 - [x] [Checkbox Group](https://coss.com/ui/docs/components/checkbox-group.md): A collection of related checkboxes with group-level control.
 - [x] [Collapsible](https://coss.com/ui/docs/components/collapsible.md): A component that toggles visibility of content sections.
 - [x] [Combobox](https://coss.com/ui/docs/components/combobox.md): An input combined with a list of predefined items to select.
-- [ ] [Command](https://coss.com/ui/docs/components/command.md): A command palette component built with Dialog and Autocomplete for searching and executing commands.
-- [ ] [Context Menu](https://coss.com/ui/docs/components/context-menu.md): A menu that appears at the pointer on right click or long press.
-- [ ] [Date Picker](https://coss.com/ui/docs/components/date-picker.md): A date selection component, often combined with a calendar in a popover or input.
+- [x] [Command](https://coss.com/ui/docs/components/command.md): A command palette component built with Dialog and Autocomplete for searching and executing commands.
+- [x] [Context Menu](https://coss.com/ui/docs/components/context-menu.md): A menu that appears at the pointer on right click or long press.
+- [x] [Date Picker](https://coss.com/ui/docs/components/date-picker.md): A date selection component, often combined with a calendar in a popover or input.
 - [x] [Dialog](https://coss.com/ui/docs/components/dialog.md): A modal overlay for displaying content that requires user interaction.
-- [ ] [Drawer](https://coss.com/ui/docs/components/drawer.md): A panel that slides in from the edge of the screen with swipe gestures, snap points, and nested drawer support.
+- [x] [Drawer](https://coss.com/ui/docs/components/drawer.md): A panel that slides in from the edge of the screen with swipe gestures, snap points, and nested drawer support.
 - [x] [Empty](https://coss.com/ui/docs/components/empty.md): A container for displaying empty state information.
 - [x] [Field](https://coss.com/ui/docs/components/field.md): A wrapper component for form inputs with labels and validation.
 - [x] [Fieldset](https://coss.com/ui/docs/components/fieldset.md): A group of related form fields with a common label.
@@ -27,29 +27,29 @@
 - [x] [Input Group](https://coss.com/ui/docs/components/input-group.md): A flexible component for grouping inputs with addons, buttons, and other elements.
 - [x] [Kbd](https://coss.com/ui/docs/components/kbd.md): A component for displaying keyboard keys and shortcuts.
 - [x] [Label](https://coss.com/ui/docs/components/label.md): Renders an accessible label associated with controls.
-- [ ] [Menu](https://coss.com/ui/docs/components/menu.md): A list of actions or options revealed on demand.
+- [x] [Menu](https://coss.com/ui/docs/components/menu.md): A list of actions or options revealed on demand.
 - [x] [Meter](https://coss.com/ui/docs/components/meter.md): A visual representation of a value within a known range.
 - [x] [Number Field](https://coss.com/ui/docs/components/number-field.md): A specialized input for numeric values with increment/decrement controls.
-- [ ] [OTP Field](https://coss.com/ui/docs/components/otp-field.md): A segmented input for one-time passwords and verification codes.
+- [x] [OTP Field](https://coss.com/ui/docs/components/otp-field.md): A segmented input for one-time passwords and verification codes.
 - [x] [Pagination](https://coss.com/ui/docs/components/pagination.md): A pagination with page navigation, next and previous links.
-- [ ] [Popover](https://coss.com/ui/docs/components/popover.md): A floating container that appears near a trigger element.
-- [ ] [Preview Card](https://coss.com/ui/docs/components/preview-card.md): A rich preview component for displaying linked content.
+- [x] [Popover](https://coss.com/ui/docs/components/popover.md): A floating container that appears near a trigger element.
+- [x] [Preview Card](https://coss.com/ui/docs/components/preview-card.md): A rich preview component for displaying linked content.
 - [x] [Progress](https://coss.com/ui/docs/components/progress.md): A visual indicator showing the completion status of a task.
 - [x] [Radio Group](https://coss.com/ui/docs/components/radio-group.md): A set of mutually exclusive options presented as radio buttons.
-- [ ] [Scroll Area](https://coss.com/ui/docs/components/scroll-area.md): A container with custom scrollbars for overflow content.
+- [x] [Scroll Area](https://coss.com/ui/docs/components/scroll-area.md): A container with custom scrollbars for overflow content.
 - [x] [Select](https://coss.com/ui/docs/components/select.md): A common form component for choosing a predefined value in a dropdown menu.
 - [x] [Separator](https://coss.com/ui/docs/components/separator.md): A visual divider for separating content sections.
 - [x] [Sheet](https://coss.com/ui/docs/components/sheet.md): A flyout that opens from the side of the screen, based on the dialog component.
-- [ ] [Sidebar](https://coss.com/ui/docs/components/sidebar.md): A collapsible side panel for navigation and secondary content.
+- [x] [Sidebar](https://coss.com/ui/docs/components/sidebar.md): A collapsible side panel for navigation and secondary content.
 - [x] [Skeleton](https://coss.com/ui/docs/components/skeleton.md): A placeholder for loading content.
 - [x] [Slider](https://coss.com/ui/docs/components/slider.md): A draggable control for selecting values from a continuous range.
 - [x] [Spinner](https://coss.com/ui/docs/components/spinner.md): An indicator that can be used to show a loading state.
 - [x] [Switch](https://coss.com/ui/docs/components/switch.md): A toggle control for binary on/off states.
-- [ ] [Table](https://coss.com/ui/docs/components/table.md): A structured data display component with rows and columns.
+- [x] [Table](https://coss.com/ui/docs/components/table.md): A structured data display component with rows and columns.
 - [x] [Tabs](https://coss.com/ui/docs/components/tabs.md): A navigation component for switching between different views or content panels.
 - [x] [Textarea](https://coss.com/ui/docs/components/textarea.md): A multi-line text input for longer content.
-- [ ] [Toast](https://coss.com/ui/docs/components/toast.md): A temporary notification message that appears and disappears automatically.
+- [x] [Toast](https://coss.com/ui/docs/components/toast.md): A temporary notification message that appears and disappears automatically.
 - [x] [Toggle](https://coss.com/ui/docs/components/toggle.md): A button that switches between two states.
 - [x] [Toggle Group](https://coss.com/ui/docs/components/toggle-group.md): A group of toggle buttons where one or multiple can be selected.
 - [x] [Toolbar](https://coss.com/ui/docs/components/toolbar.md): A container for grouping related actions or controls.
-- [ ] [Tooltip](https://coss.com/ui/docs/components/tooltip.md): A small overlay that provides contextual information on hover or focus.
+- [x] [Tooltip](https://coss.com/ui/docs/components/tooltip.md): A small overlay that provides contextual information on hover or focus.

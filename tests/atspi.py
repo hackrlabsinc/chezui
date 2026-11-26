@@ -12,7 +12,13 @@ def wait(check, description):
     while time.monotonic() < until:
         while GLib.MainContext.default().iteration(False):
             pass
-        result = check()
+        try:
+            result = check()
+        except GLib.GError as error:
+            # A popup can disappear between enumerating its children and reading a name.
+            if "does not exist" not in str(error):
+                raise
+            result = None
         if result:
             return result
         time.sleep(0.02)
@@ -507,3 +513,88 @@ assert find(trail, "Projects").getRole() == spi.ROLE_LINK
 activate(find(trail, "Interview"))
 wait(lambda: find(trail, "Sequence") is None and find(trail, "Interview").getRole() == spi.ROLE_LABEL, "ancestor becomes current location")
 print("Toolbar arrow focus, pagination selection, and breadcrumb ancestor navigation verified")
+
+field = specimen("OTP field", "OTP field", spi.ROLE_GROUPING)
+entry = next(child for child in field if child.getRole() == spi.ROLE_ENTRY)
+subprocess.run(["xdotool", "key", "Tab", "type", "12x34567"], check=True)
+wait(lambda: entry.queryText().getText(0, -1) == "123456", "OTP ignores letters and excess digits")
+subprocess.run(["xdotool", "key", "Left", "BackSpace", "type", "9"], check=True)
+wait(lambda: entry.queryText().getText(0, -1) == "123496", "edit middle OTP digit")
+trigger = specimen("Drawer", "Track settings", spi.ROLE_PUSH_BUTTON)
+activate(trigger)
+drawer = wait(lambda: find(window, "Track settings") and next((c for c in window if c.getRole() == spi.ROLE_DIALOG), None), "bottom drawer opens")
+assert state(drawer, spi.STATE_MODAL)
+subprocess.run(["xdotool", "key", "Escape"], check=True)
+wait(lambda: state(trigger, spi.STATE_FOCUSED), "dismiss bottom drawer")
+print("OTP accepts six numeric characters with middle edits; Drawer is modal and restores trigger focus")
+
+for page, label, child, role in [
+    ("Popover", "Clip details", "Interview A", spi.ROLE_GROUPING),
+    ("Tooltip", "Zoom to fit", "Zoom to fit the sequence", spi.ROLE_TOOL_TIP),
+    ("Preview card", "Interview A", "Interview A", spi.ROLE_GROUPING),
+    ("Toast", "Add marker", "Timeline marker added", spi.ROLE_NOTIFICATION),
+]:
+    trigger = specimen(page, label, spi.ROLE_PUSH_BUTTON)
+    subprocess.run(["xdotool", "key", "Tab"], check=True)
+    if page in ("Popover", "Toast"):
+        subprocess.run(["xdotool", "key", "Return"], check=True)
+    content = wait(lambda: find(trigger, child), page + " appears")
+    assert content.getRole() == role and state(trigger, spi.STATE_FOCUSED)
+    if page != "Toast":
+        subprocess.run(["xdotool", "key", "Escape"], check=True)
+    wait(lambda: find(trigger, child) is None, page + " dismisses")
+print("Popover, Tooltip, Preview card and Toast expose their content without stealing focus; Toast expires automatically")
+
+grid = specimen("Calendar", "Review calendar", spi.ROLE_GROUPING)
+subprocess.run(["xdotool", "key", "Tab", "Down", "Return"], check=True)
+wait(lambda: state(find(grid, "2026-12-03"), spi.STATE_CHECKED), "advance a week across month boundary")
+trigger = specimen("Date picker", "Choose date", spi.ROLE_PUSH_BUTTON)
+activate(trigger)
+subprocess.run(["xdotool", "key", "Right", "Return"], check=True)
+wait(lambda: trigger.description == "2026-11-27" and state(trigger, spi.STATE_FOCUSED), "commit date and restore focus")
+activate(trigger)
+subprocess.run(["xdotool", "key", "Next", "Escape"], check=True)
+wait(lambda: trigger.childCount == 0 and trigger.description == "2026-11-27", "Escape retains committed date")
+print("Calendar crosses November into December; Date picker commits, restores focus, and cancels without changing the date")
+
+for page, label, opener in [("Menu", "Actions", "Return"), ("Context menu", "Timeline clip", "shift+F10")]:
+    trigger = specimen(page, label, spi.ROLE_PUSH_BUTTON)
+    subprocess.run(["xdotool", "key", "Tab", opener], check=True)
+    menu = wait(lambda: find(trigger, "Marker actions"), "open actions menu")
+    assert menu.getRole() == spi.ROLE_MENU
+    subprocess.run(["xdotool", "key", "Down", "Return"], check=True)
+    wait(lambda: trigger.description == "Remove marker" and state(trigger, spi.STATE_FOCUSED), "execute focused action")
+    if page == "Context menu":
+        subprocess.run(["xdotool", "mousemove", "--window", wid, "750", "224", "click", "3"], check=True)
+        wait(lambda: find(trigger, "Marker actions"), "right click opens context menu")
+        subprocess.run(["xdotool", "key", "Escape", "mousedown", "1"], check=True)
+        try:
+            wait(lambda: find(trigger, "Marker actions"), "long press opens context menu")
+        finally:
+            subprocess.run(["xdotool", "mouseup", "1"], check=True)
+        subprocess.run(["xdotool", "key", "Escape"], check=True)
+
+tracks = specimen("Sidebar", "Track navigation", spi.ROLE_GROUPING)
+activate(find(tracks, "Music"))
+wait(lambda: state(find(tracks, "Music"), spi.STATE_CHECKED), "navigate sidebar")
+activate(find(tracks, "Hide tracks"))
+wait(lambda: tracks.childCount == 1 and find(tracks, "Show tracks"), "collapse sidebar")
+table = specimen("Table", "Clip inventory", spi.ROLE_TABLE)
+assert [c.name for c in table[0]] == ["Clip", "Track", "Duration"]
+assert table[1][2].getRole() == spi.ROLE_TABLE_CELL and table[1][2].name == "04:32"
+assert table.queryTable().nRows == 3 and table.queryTable().nColumns == 3
+assert table.queryTable().getAccessibleAt(0, 2).name == "04:32"
+scroll = specimen("Scroll area", "Scenes", spi.ROLE_SCROLL_PANE)
+subprocess.run(["xdotool", "key", "Tab", "End"], check=True)
+wait(lambda: find(scroll, "Scene 08") and not find(scroll, "Scene 01"), "scroll to last scene")
+subprocess.run(["xdotool", "mousemove", "--window", wid, "490", "294", "mousedown", "1",
+                "mousemove", "--window", wid, "490", "205", "mouseup", "1"], check=True)
+wait(lambda: find(scroll, "Scene 01"), "drag scrollbar back to first scene")
+trigger = specimen("Command", "Find command", spi.ROLE_PUSH_BUTTON)
+activate(trigger)
+palette = wait(lambda: find(window, "Command palette"), "command palette opens")
+subprocess.run(["xdotool", "type", "clear"], check=True)
+wait(lambda: find(palette, "Clear markers") and not find(palette, "Add marker"), "filter commands")
+subprocess.run(["xdotool", "key", "Return"], check=True)
+wait(lambda: not find(window, "Command palette") and state(trigger, spi.STATE_FOCUSED), "execute command and restore focus")
+print("Menu and Context menu execute the focused action; Sidebar collapses; Table exposes data cells; Scroll area reaches the last row; Command filters, executes and restores focus")

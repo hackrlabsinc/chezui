@@ -1,6 +1,6 @@
 # ChezUI
 
-A Zig UI library for desktop applications. The native explorer previews the implemented controls in dark and light themes. [Coss coverage](design/coss-coverage.md) tracks the target catalog.
+A Zig UI library for desktop applications. The native explorer includes [all 55 components in the Coss catalog](design/coss-coverage.md) and a segmented control. Each has a dark and light specimen.
 
 ## Run the explorer
 
@@ -30,11 +30,13 @@ From the repository root:
 
 Select a component in the sidebar to try it. Tab and Shift+Tab move focus between the catalog, the specimen, and the theme selector. Arrow keys change selections; Space or Enter activates the focused control.
 
-The explorer ships Inter under the SIL Open Font License. Set `CHEZUI_FONT=/path/to/font.ttf` to use another face. Library callers pass a `chezui.Theme` value to each control and own the text backend.
+The explorer ships Inter under the SIL Open Font License. Set `CHEZUI_FONT=/path/to/font.ttf` to use another face, or `CHEZUI_REDUCED_MOTION=1` to skip transitions and freeze loading indicators. Library callers pass a `chezui.Theme` value to each control and own the text backend.
 
-Linux applications can import `chezui-atspi` alongside `chezui`. Register one `Tree` for the application, add controls with their `AccessibleNode` values and stable action IDs, and call `update` when their focus or state changes. `remove` invalidates a removed subtree. Dispatch accessibility requests on the UI thread. The explorer verifies this path for Button, Toggle, and Toggle Group. Building the Linux adapter requires `pkg-config` and the GLib, ATK, and ATK bridge development files. A desktop accessibility bus is required for assistive technology to discover the app; `NO_AT_BRIDGE=1` explicitly disables the bridge.
+Linux applications can import `chezui-atspi` alongside `chezui`. Register one `Tree` for the application, add controls with stable action IDs, and call `update` when their accessible names, focus or states change. `remove` invalidates a removed subtree. Dispatch accessibility requests on the UI thread. [`tests/atspi.py`](tests/atspi.py) exercises the running explorer as a separate client. Building the Linux adapter requires `pkg-config` and the GLib, ATK, and ATK bridge development files. A desktop accessibility bus is required for assistive technology to discover the app; `NO_AT_BRIDGE=1` disables the bridge.
 
 Capture the actual rendered frame with `nix run .#dev -- --capture preview.png 760 460` (append `light` for the light theme). `design/previews/` contains compact and portrait captures. The SDL GPU backend uses a signed-distance fragment shader for rounded edges. When the GPU backend is unavailable, the explorer uses SDL's default renderer. Rebuild the checked-in SPIR-V after shader edits with `glslc src/explorer/shaders/rounded.frag -o src/explorer/shaders/rounded.spv`.
+
+For example, `nix run .#dev -- --capture command.png 1600 1280 dark Command 2 open` captures the open command palette at 2×. Width and height are output pixels; the logical layout in this example is 800 × 640.
 
 ## Develop
 

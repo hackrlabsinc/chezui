@@ -82,6 +82,16 @@ pub const Component = enum {
     dialog,
     alert_dialog,
     sheet,
+    drawer,
+    otp_field,
+    calendar,
+    date_picker,
+    menu,
+    context_menu,
+    command,
+    scroll_area,
+    sidebar,
+    table,
     kbd,
     avatar,
     separator,
@@ -93,6 +103,10 @@ pub const Component = enum {
     empty,
     group,
     spinner,
+    toast,
+    tooltip,
+    popover,
+    preview_card,
     skeleton,
     alert,
 
@@ -124,6 +138,16 @@ pub const Component = enum {
             .dialog => "Dialog",
             .alert_dialog => "Alert dialog",
             .sheet => "Sheet",
+            .drawer => "Drawer",
+            .otp_field => "OTP field",
+            .calendar => "Calendar",
+            .date_picker => "Date picker",
+            .menu => "Menu",
+            .context_menu => "Context menu",
+            .command => "Command",
+            .scroll_area => "Scroll area",
+            .sidebar => "Sidebar",
+            .table => "Table",
             .kbd => "Kbd",
             .avatar => "Avatar",
             .separator => "Separator",
@@ -136,6 +160,10 @@ pub const Component = enum {
             .empty => "Empty",
             .group => "Group",
             .spinner => "Spinner",
+            .toast => "Toast",
+            .tooltip => "Tooltip",
+            .popover => "Popover",
+            .preview_card => "Preview card",
             .skeleton => "Skeleton",
             .checkbox => "Checkbox",
             .progress => "Progress",
@@ -320,3 +348,58 @@ pub const Skeleton = @import("loading.zig").Skeleton;
 pub const Toolbar = @import("navigation.zig").Toolbar;
 pub const Breadcrumb = @import("navigation.zig").Breadcrumb;
 pub const Pagination = @import("navigation.zig").Pagination;
+
+pub const Drawer = @import("drawer.zig").Drawer;
+pub const OtpField = @import("otp.zig").OtpField;
+
+pub const Popover = @import("floating.zig").Popover;
+pub const PreviewCard = @import("floating.zig").PreviewCard;
+pub const Tooltip = @import("floating.zig").Tooltip;
+pub const Toast = @import("floating.zig").Toast;
+
+pub const Calendar = @import("calendar.zig").Calendar;
+pub const DatePicker = @import("calendar.zig").DatePicker;
+
+pub const Menu = @import("menu.zig").Menu;
+pub const ContextMenu = @import("menu.zig").ContextMenu;
+
+pub const ScrollArea = @import("data_views.zig").ScrollArea;
+pub const Sidebar = @import("data_views.zig").Sidebar;
+pub const Table = @import("data_views.zig").Table;
+
+pub const Command = @import("command.zig").Command;
+
+test "calendar crosses leap day and selects inclusive reverse ranges" {
+    var calendar = Calendar{ .mode = .range, .cursor = .{ .year = 2024, .month = 3, .day = 1 } };
+    calendar.select();
+    calendar.cursor.shift(-2);
+    calendar.select();
+    try std.testing.expect(calendar.contains(.{ .year = 2024, .month = 2, .day = 29 }));
+    try std.testing.expect(!calendar.contains(.{ .year = 2024, .month = 3, .day = 2 }));
+    var dates: [2]@import("calendar.zig").Date = undefined;
+    calendar.mode = .multiple;
+    calendar.dates = &dates;
+    calendar.select();
+    calendar.cursor.shift(1);
+    calendar.select();
+    try std.testing.expectEqual(2, calendar.count);
+    calendar.select();
+    try std.testing.expectEqual(1, calendar.count);
+}
+
+test "drawer swipe snaps and dismisses a nested drawer before its parent" {
+    var root = Drawer{ .dialog = .{ .title = "Tracks" } };
+    var child = Drawer{ .dialog = .{ .title = "Settings" } };
+    root.dialog.open(1);
+    try std.testing.expect(root.openChild(&child));
+    child.begin(200);
+    child.move(140);
+    child.release();
+    try std.testing.expect(child.expanded and root.top() == &child);
+    for (0..2) |_| {
+        child.begin(140);
+        child.move(220);
+        child.release();
+    }
+    try std.testing.expect(root.top() == &root and root.dialog.opened and root.dialog.focus == 1);
+}

@@ -119,6 +119,26 @@ const App = struct {
     quality: ui.RadioGroup = .{ .name = "Playback quality", .options = &.{} },
     overlays: ui.CheckboxGroup = .{ .name = "Viewer overlays", .options = &.{} },
     markers: usize = 0,
+    commands: ui.Command(3) = ui.Command(3).init("Command palette", &.{ .{ .label = "Add marker" }, .{ .label = "Remove marker" }, .{ .label = "Clear markers" } }) catch unreachable,
+    command_trigger: ui.Button = .{ .label = "Find command" },
+    scroll: ui.ScrollArea = .{ .rows = &.{ "Scene 01", "Scene 02", "Scene 03", "Scene 04", "Scene 05", "Scene 06", "Scene 07", "Scene 08" } },
+    sidebar: ui.Sidebar = .{ .labels = &.{ "Video", "Dialogue", "Music" } },
+    table: ui.Table(3) = .{ .headers = .{ "Clip", "Track", "Duration" }, .rows = &.{ .{ "Interview A", "Video", "04:32" }, .{ "Room tone", "Audio", "00:48" }, .{ "Opening titles", "Overlay", "00:12" } } },
+    actions_menu: ui.Menu = .{ .labels = &.{ "Add marker", "Remove marker", "Clear markers" } },
+    context_hold: ?struct { x: i32, y: i32, deadline: u64 } = null,
+    held_open: bool = false,
+    applied_action: [:0]const u8 = "Timeline actions",
+    calendar: ui.Calendar = .{ .cursor = .{ .year = 2026, .month = 11, .day = 26 } },
+    date_picker: ui.DatePicker = .{ .calendar = .{ .cursor = .{ .year = 2026, .month = 11, .day = 26 } } },
+    floating_page: ?usize = null,
+    floating: ui.Popover = .{},
+    tip: ui.Tooltip = .{ .text = "Zoom to fit the sequence" },
+    preview: ui.PreviewCard = .{ .name = "Interview A", .detail = "24 fps  /  Camera 02" },
+    toast: ui.Toast = .{ .message = "Timeline marker added" },
+    hint_dismissed: bool = false,
+    otp: ui.OtpField(6) = .{},
+    drawer: ui.Drawer = .{ .dialog = .{ .title = "Track settings" } },
+    drawer_trigger: ui.Button = .{ .label = "Track settings" },
     tools: ui.Toolbar = .{ .name = "Marker tools", .items = &.{ .{ .label = "Add" }, .{ .label = "Remove" }, .{ .label = "Reset" } } },
     trail: ui.Breadcrumb = ui.Breadcrumb.init(&.{ "Projects", "Interview", "Sequence" }) catch unreachable,
     paging: ui.Pagination = .{ .pages = 3 },
@@ -217,29 +237,98 @@ const App = struct {
             else => {},
         }
     }
+    fn menuPage(a: *const App) bool {
+        return kinds[a.page] == .menu or kinds[a.page] == .context_menu;
+    }
+    fn menuTrigger(a: *const App) ui.Button {
+        return .{ .label = if (kinds[a.page] == .menu) "Actions" else "Timeline clip" };
+    }
+    fn chooseMenu(a: *App, i: usize) void {
+        switch (i) {
+            0 => a.markers +|= 1,
+            1 => a.markers -|= 1,
+            2 => a.markers = 0,
+            else => return,
+        }
+        a.applied_action = a.actions_menu.labels[i];
+        a.actions_menu.anchor = null;
+        a.focus = .specimen;
+    }
+    fn datePage(a: *const App) bool {
+        return kinds[a.page] == .calendar or kinds[a.page] == .date_picker;
+    }
+    fn dateGrid(a: *App) *ui.Calendar {
+        return if (kinds[a.page] == .calendar) &a.calendar else &a.date_picker.calendar;
+    }
+    fn dateBounds(a: *App) Rect {
+        return if (kinds[a.page] == .calendar) a.specimen() else a.floating.bounds(a.specimen(), a.viewport(), 296, 246);
+    }
+    fn dateCommit(a: *App) void {
+        if (kinds[a.page] == .calendar) a.calendar.select() else a.date_picker.commit();
+    }
+    fn floatingPage(a: *const App) bool {
+        return switch (kinds[a.page]) {
+            .popover, .tooltip, .preview_card, .toast => true,
+            else => false,
+        };
+    }
+    fn floatBounds(a: *const App) Rect {
+        return a.floating.bounds(a.specimen(), a.viewport(), if (kinds[a.page] == .tooltip) 190 else 230, if (kinds[a.page] == .tooltip) 36 else 88);
+    }
+    fn floatTrigger(a: *const App) ui.Button {
+        return .{ .label = switch (kinds[a.page]) {
+            .toast => "Add marker",
+            .tooltip => "Zoom to fit",
+            .preview_card => "Interview A",
+            .popover => "Clip details",
+            else => unreachable,
+        } };
+    }
+    fn floatVisible(a: *const App) bool {
+        return switch (kinds[a.page]) {
+            .popover => a.floating.opened,
+            .toast => a.toast.deadline != null,
+            .tooltip, .preview_card => !a.hint_dismissed and (a.focus == .specimen or a.specimen().contains(a.pointer_x, a.pointer_y) or (kinds[a.page] == .preview_card and a.floatBounds().contains(a.pointer_x, a.pointer_y))),
+            else => false,
+        };
+    }
+    fn floatActivate(a: *App) void {
+        switch (kinds[a.page]) {
+            .toast => {
+                a.markers +|= 1;
+                a.toast.show(s.SDL_GetTicks());
+            },
+            .popover => a.floating.toggle(),
+            .preview_card, .tooltip => a.hint_dismissed = false,
+            else => {},
+        }
+    }
     fn viewport(a: *const App) Rect {
         return .{ .x = 0, .y = 0, .w = a.width, .h = a.height };
     }
     fn modalPage(a: *const App) bool {
-        return kinds[a.page] == .dialog or kinds[a.page] == .alert_dialog or kinds[a.page] == .sheet;
+        return kinds[a.page] == .dialog or kinds[a.page] == .alert_dialog or kinds[a.page] == .sheet or kinds[a.page] == .drawer or kinds[a.page] == .command;
     }
     fn currentDialog(a: *App) *ui.Dialog {
-        return if (kinds[a.page] == .alert_dialog) &a.clear_alert.dialog else if (kinds[a.page] == .sheet) &a.sheet.dialog else &a.settings;
+        return if (kinds[a.page] == .command) &a.commands.dialog else if (kinds[a.page] == .alert_dialog) &a.clear_alert.dialog else if (kinds[a.page] == .drawer) &a.drawer.dialog else if (kinds[a.page] == .sheet) &a.sheet.dialog else &a.settings;
     }
     fn openDialog(a: *App) void {
         a.pressed_modal = null;
-        if (kinds[a.page] == .alert_dialog) a.clear_alert.open() else a.currentDialog().open(0);
+        if (kinds[a.page] == .command) a.commands.open() else if (kinds[a.page] == .alert_dialog) a.clear_alert.open() else a.currentDialog().open(0);
     }
     fn markerStatus(a: *const App) [:0]const u8 {
         return if (a.has_markers) "3 timeline markers" else "0 timeline markers";
     }
     fn modalBounds(a: *App) Rect {
+        if (kinds[a.page] == .command) return a.commands.dialog.bounds(a.viewport(), 360, 222);
+        if (kinds[a.page] == .drawer) return a.drawer.bounds(a.viewport());
         if (kinds[a.page] == .sheet) return a.sheet.bounds(a.viewport());
         if (kinds[a.page] == .alert_dialog) return a.currentDialog().bounds(a.viewport(), 388, 160);
         return a.currentDialog().bounds(a.viewport(), 352, 166);
     }
     fn dialogControl(a: *App, i: usize) Rect {
         const r = a.modalBounds();
+        if (kinds[a.page] == .command) return .{ .x = r.x + 16, .y = r.y + 48 + @as(i32, @intCast(i)) * 38, .w = r.w - 32, .h = 34 };
         if (kinds[a.page] == .alert_dialog) return .{ .x = r.x + r.w - if (i == 0) @as(i32, 234) else 138, .y = r.y + r.h - 58, .w = if (i == 0) 86 else 116, .h = 36 };
         return if (i == 0) .{ .x = r.x + 22, .y = r.y + 54, .w = 168, .h = 36 } else .{ .x = r.x + r.w - 106, .y = r.y + r.h - 58, .w = 84, .h = 36 };
     }
@@ -249,6 +338,10 @@ const App = struct {
         a.focus = .specimen;
     }
     fn dialogAction(a: *App, i: usize) void {
+        if (kinds[a.page] == .command) {
+            if (i > 0) if (a.commands.execute(i - 1)) |command| a.chooseMenu(command);
+            return;
+        }
         if (kinds[a.page] == .alert_dialog) {
             if (a.clear_alert.choose(if (i == 0) .cancel else .confirm)) a.has_markers = false;
             a.focus = .specimen;
@@ -261,7 +354,7 @@ const App = struct {
         a.pointer_x = x;
         a.pointer_y = y;
         if (a.currentDialog().opened) {
-            a.hovered = for (0..2) |i| {
+            a.hovered = for (0..if (kinds[a.page] == .command) a.commands.query.control.count + 1 else @as(usize, 2)) |i| {
                 if (a.dialogControl(i).contains(x, y)) break i;
             } else null;
             return a.hovered != null;
@@ -372,10 +465,13 @@ const App = struct {
         };
     }
     fn specimen(a: App) Rect {
+        if (kinds[a.page] == .sidebar or kinds[a.page] == .scroll_area or kinds[a.page] == .table) return .{ .x = 256, .y = 200, .w = @min(if (kinds[a.page] == .table) @as(i32, 480) else 240, a.width - 280), .h = 128 };
+        if (kinds[a.page] == .calendar) return .{ .x = 256, .y = 200, .w = @min(324, a.width - 280), .h = 246 };
         if (a.containerPage()) return .{ .x = 256, .y = 200, .w = @min(576, a.width - 296), .h = 100 };
         if (kinds[a.page] == .alert) return .{ .x = 256, .y = 200, .w = @min(576, a.width - 296), .h = 76 };
         if (kinds[a.page] == .form) return .{ .x = 260, .y = 206, .w = @min(564, a.width - 308), .h = a.preset.height() };
         if (kinds[a.page] == .fieldset) return .{ .x = 260, .y = 206, .w = @min(564, a.width - 308), .h = a.credits.height() };
+        if (kinds[a.page] == .otp_field) return .{ .x = 260, .y = 233, .w = @min(290, a.width - 308), .h = 42 };
         if (a.textPage()) return .{ .x = 260, .y = 233, .w = @min(564, a.width - 308), .h = if (kinds[a.page] == .textarea) 136 else 42 };
         if (kinds[a.page] == .tabs) return .{ .x = 256, .y = 202, .w = @min(576, a.width - 296), .h = 44 };
         if (a.disclosurePage()) {
@@ -386,6 +482,9 @@ const App = struct {
         if (a.rangePage()) return .{ .x = 260, .y = 246, .w = @min(564, a.width - 308), .h = if (kinds[a.page] == .slider) 36 else 10 };
         if (a.choicePage()) return .{ .x = 252, .y = 232, .w = @min(576, a.width - 288), .h = 132 };
         const w: i32 = switch (kinds[a.page]) {
+            .toast, .tooltip, .popover, .preview_card => 128,
+            .menu, .context_menu, .date_picker => 144,
+            .sidebar, .scroll_area, .table, .calendar => unreachable,
             .kbd => 82,
             .avatar => 36,
             .spinner => 28,
@@ -399,11 +498,14 @@ const App = struct {
             .checkbox => 24,
             .progress => 128,
             .badge => 76,
-            .button, .toggle, .dialog, .alert_dialog, .sheet => 118,
+            .button, .toggle, .dialog, .alert_dialog, .sheet, .drawer, .command => 118,
             .toggle_group => 212,
-            .form, .fieldset, .field, .input_group, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
+            .form, .fieldset, .field, .input_group, .otp_field, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
         };
         const h: i32 = switch (kinds[a.page]) {
+            .toast, .tooltip, .popover, .preview_card => 38,
+            .menu, .context_menu, .date_picker => 38,
+            .sidebar, .scroll_area, .table, .calendar => unreachable,
             .kbd => 30,
             .avatar => 36,
             .spinner => 28,
@@ -415,8 +517,8 @@ const App = struct {
             .switch_control, .checkbox => 24,
             .progress => 8,
             .badge => 28,
-            .segmented_control, .button, .toggle, .toggle_group, .dialog, .alert_dialog, .sheet => 38,
-            .form, .fieldset, .field, .input_group, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
+            .segmented_control, .button, .toggle, .toggle_group, .dialog, .alert_dialog, .sheet, .drawer, .command => 38,
+            .form, .fieldset, .field, .input_group, .otp_field, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
         };
         return .{ .x = @min(a.width - 48, 824) - w, .y = 224 - @divTrunc(h, 2), .w = w, .h = h };
     }
@@ -427,9 +529,10 @@ const App = struct {
         return kinds[a.page] == .slider or kinds[a.page] == .meter;
     }
     fn textPage(a: App) bool {
-        return kinds[a.page] == .input or kinds[a.page] == .label or kinds[a.page] == .textarea or kinds[a.page] == .number_field or kinds[a.page] == .input_group or kinds[a.page] == .field;
+        return kinds[a.page] == .input or kinds[a.page] == .label or kinds[a.page] == .textarea or kinds[a.page] == .number_field or kinds[a.page] == .input_group or kinds[a.page] == .field or kinds[a.page] == .otp_field;
     }
     fn fieldLabel(a: App) ui.Label {
+        if (kinds[a.page] == .otp_field) return .{ .text = "Verification code" };
         if (kinds[a.page] == .field) return a.export_name.label;
         if (kinds[a.page] == .input_group) return a.filter.label;
         return .{ .text = if (kinds[a.page] == .number_field) a.frames.label else if (kinds[a.page] == .input) "Sequence name" else if (kinds[a.page] == .textarea) "Edit notes" else "Clip name" };
@@ -463,11 +566,11 @@ const App = struct {
         c.text(240, 22, "Component explorer", theme.muted);
         c.typeAt(240, 85, kinds[a.page].title(), theme.ink, 32, false);
         c.text(240, 154, "Preview", theme.muted);
-        const surface = Rect{ .x = 240, .y = 184, .w = @min(608, a.width - 264), .h = if (a.containerPage()) 132 else if (kinds[a.page] == .alert) 108 else if (kinds[a.page] == .form) a.preset.height() + 44 else if (kinds[a.page] == .fieldset) a.credits.height() + 44 else if (kinds[a.page] == .field) 148 else if (a.textPage()) a.specimen().h + 70 else if (kinds[a.page] == .tabs) 170 else if (a.disclosurePage()) a.disclosureHeight() + 44 else if (a.choicePage()) 192 else if (a.rangePage()) 128 else 80 };
+        const surface = Rect{ .x = 240, .y = 184, .w = @min(608, a.width - 264), .h = if (kinds[a.page] == .sidebar or kinds[a.page] == .scroll_area or kinds[a.page] == .table) 160 else if (kinds[a.page] == .calendar) 278 else if (a.containerPage()) 132 else if (kinds[a.page] == .alert) 108 else if (kinds[a.page] == .form) a.preset.height() + 44 else if (kinds[a.page] == .fieldset) a.credits.height() + 44 else if (kinds[a.page] == .field) 148 else if (a.textPage()) a.specimen().h + 70 else if (kinds[a.page] == .tabs) 170 else if (a.disclosurePage()) a.disclosureHeight() + 44 else if (a.choicePage()) 192 else if (a.rangePage()) 128 else 80 };
         if (theme.relief) c.shadow(surface, 12, 4, 3, theme);
         c.rounded(surface, 12, theme.panel);
-        if (!a.containerPage() and kinds[a.page] != .alert and !a.textPage() and !a.disclosurePage() and kinds[a.page] != .tabs and kinds[a.page] != .fieldset and kinds[a.page] != .form) c.text(260, 214, switch (kinds[a.page]) {
-            .form, .fieldset, .field, .input_group, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible => unreachable,
+        if (kinds[a.page] != .table and kinds[a.page] != .scroll_area and kinds[a.page] != .sidebar and kinds[a.page] != .calendar and !a.containerPage() and kinds[a.page] != .alert and !a.textPage() and !a.disclosurePage() and kinds[a.page] != .tabs and kinds[a.page] != .fieldset and kinds[a.page] != .form) c.text(260, 214, switch (kinds[a.page]) {
+            .form, .fieldset, .field, .input_group, .otp_field, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible => unreachable,
             .switch_control => "Show guides",
             .select => a.preview_scale.name,
             .autocomplete, .combobox => a.suggestions().picker.name,
@@ -476,10 +579,19 @@ const App = struct {
             .badge => "Review status",
             .segmented_control => "View",
             .button => if (a.markers == 0) "Markers" else "Marker added",
+            .command => a.applied_action,
+            .drawer => "Audio tracks",
             .sheet => "Viewer inspector",
             .toolbar => if (a.markers == 0) "No markers" else "Timeline markers",
             .breadcrumb => "Location",
             .pagination => page_labels[a.paging.current],
+            .toast => "Timeline",
+            .tooltip => "Viewer scale",
+            .popover => "Source media",
+            .preview_card => "Linked clip",
+            .menu, .context_menu => a.applied_action,
+            .date_picker => "Review date",
+            .sidebar, .scroll_area, .table, .calendar => unreachable,
             .kbd => "Open command palette",
             .avatar => "Maya Chen",
             .spinner => "Rendering proxy",
@@ -538,10 +650,27 @@ const App = struct {
                 const cell = (ui.Group{}).item(a.specimen(), i, 3).?;
                 (ui.Toggle{ .label = label, .pressed = i == a.paging.current }).draw(c, cell, theme, a.focus == .specimen and a.page_focus == i);
             },
+            .toast, .tooltip, .popover, .preview_card => a.floatTrigger().draw(c, a.specimen(), theme, a.focus == .specimen and a.keyboard_focus),
+            .menu, .context_menu => a.menuTrigger().draw(c, a.specimen(), theme, a.focus == .specimen and a.actions_menu.anchor == null),
+            .sidebar => a.sidebar.draw(c, a.specimen(), theme, a.focus == .specimen),
+            .table => a.table.draw(c, a.specimen(), theme),
+            .scroll_area => {
+                const r = a.specimen();
+                if (a.focus == .specimen and a.keyboard_focus) c.rounded(.{ .x = r.x - 2, .y = r.y - 2, .w = r.w + 4, .h = r.h + 4 }, 10, theme.accent);
+                a.scroll.draw(c, r, theme);
+            },
+            .calendar => a.calendar.draw(c, a.specimen(), theme, a.focus == .specimen),
+            .date_picker => {
+                var buf: [32]u8 = undefined;
+                const label = if (a.date_picker.calendar.selected) |d| d.format(&buf) else "Choose date";
+                (ui.Button{ .label = label }).draw(c, a.specimen(), theme, a.focus == .specimen and !a.date_picker.opened);
+            },
             .kbd => a.shortcut.draw(c, a.specimen(), theme),
             .avatar => a.avatar.draw(c, a.specimen(), theme),
             .separator => (ui.Separator{}).draw(c, a.specimen(), theme),
             .alert => a.alert.draw(c, a.specimen(), theme),
+            .command => a.command_trigger.draw(c, a.specimen(), theme, a.focus == .specimen and !a.commands.dialog.opened),
+            .drawer => a.drawer_trigger.draw(c, a.specimen(), theme, a.focus == .specimen and a.keyboard_focus and !a.currentDialog().opened),
             .sheet => a.sheet_trigger.draw(c, a.specimen(), theme, a.focus == .specimen and a.keyboard_focus and !a.currentDialog().opened),
             .dialog => a.settings_trigger.draw(c, a.specimen(), theme, a.focus == .specimen and a.keyboard_focus and !a.currentDialog().opened),
             .alert_dialog => a.clear_trigger.draw(c, a.specimen(), theme, a.focus == .specimen and a.keyboard_focus and !a.currentDialog().opened),
@@ -570,13 +699,13 @@ const App = struct {
                     c.text(b.x + b.w + 16, b.y + 10, "Preset created", theme.ink);
                 }
             },
-            .input_group, .number_field, .textarea, .input, .label => {
+            .input_group, .otp_field, .number_field, .textarea, .input, .label => {
                 a.fieldLabel().draw(c, a.labelRect(), theme);
-                if (a.focus == .specimen and a.keyboard_focus) {
+                if (kinds[a.page] != .otp_field and a.focus == .specimen and a.keyboard_focus) {
                     const r = a.specimen();
                     c.rounded(.{ .x = r.x - 2, .y = r.y - 2, .w = r.w + 4, .h = r.h + 4 }, 10, theme.accent);
                 }
-                if (kinds[a.page] == .input_group) a.filter.draw(c, a.specimen(), theme, a.focus == .specimen, a.keyboard_focus, a.hover[0]) else if (kinds[a.page] == .number_field) a.frames.drawHovered(c, a.specimen(), theme, a.focus == .specimen, &a.hover) else if (kinds[a.page] == .textarea) a.notes.draw(c, a.specimen(), theme, a.focus == .specimen) else a.field.draw(c, a.specimen(), theme, a.focus == .specimen);
+                if (kinds[a.page] == .otp_field) a.otp.draw(c, a.specimen(), theme, a.focus == .specimen) else if (kinds[a.page] == .input_group) a.filter.draw(c, a.specimen(), theme, a.focus == .specimen, a.keyboard_focus, a.hover[0]) else if (kinds[a.page] == .number_field) a.frames.drawHovered(c, a.specimen(), theme, a.focus == .specimen, &a.hover) else if (kinds[a.page] == .textarea) a.notes.draw(c, a.specimen(), theme, a.focus == .specimen) else a.field.draw(c, a.specimen(), theme, a.focus == .specimen);
             },
             .tabs => {
                 a.tabs.draw(c, a.specimen(), theme, a.focus == .specimen and !a.panel_focus, &a.hover);
@@ -640,6 +769,26 @@ const App = struct {
             popup_canvas.opacity = a.preview_scale.reveal.value;
             a.preview_scale.drawPopup(popup_canvas, a.preview_scale.popup(a.specimen(), a.height - 8), theme);
         }
+        if (kinds[a.page] == .date_picker and a.date_picker.opened) {
+            const r = a.dateBounds();
+            a.floating.draw(c, r, theme);
+            a.date_picker.calendar.draw(c, r, theme, true);
+        }
+        if (a.menuPage()) a.actions_menu.draw(c, a.viewport(), theme);
+        if (a.floatVisible()) {
+            const r = a.floatBounds();
+            switch (kinds[a.page]) {
+                .tooltip => a.tip.draw(c, r, theme),
+                .preview_card => a.preview.draw(c, r, theme),
+                .popover => {
+                    a.floating.draw(c, r, theme);
+                    c.text(r.x + 12, r.y + 14, "Interview A", theme.ink);
+                    c.text(r.x + 12, r.y + 43, "Duration   00:04:32", theme.muted);
+                },
+                .toast => a.toast.draw(c, .{ .x = a.width - 256, .y = a.height - 100, .w = 230, .h = 44 }, theme),
+                else => {},
+            }
+        }
         if (a.suggestionPage()) {
             var popup_canvas = c;
             popup_canvas.opacity = a.suggestions().picker.reveal.value;
@@ -649,6 +798,24 @@ const App = struct {
             a.currentDialog().drawSurface(c, a.viewport(), a.modalBounds(), theme);
             var modal = c;
             modal.opacity *= a.currentDialog().reveal.value;
+            if (kinds[a.page] == .command) {
+                const query = &a.commands.query.control;
+                query.editor.draw(modal, a.dialogControl(0), theme, true);
+                for (query.results[0..query.count], 0..) |option, i| {
+                    const box = a.dialogControl(i + 1);
+                    if (i == query.cursor) modal.rounded(box, 6, theme.raised);
+                    modal.text(box.x + 10, box.y + 8, option.label, theme.ink);
+                }
+                if (query.count == 0) {
+                    const empty = a.dialogControl(1);
+                    modal.text(empty.x, empty.y, "No commands found", theme.muted);
+                }
+                return;
+            }
+            if (kinds[a.page] == .drawer) {
+                const b = a.modalBounds();
+                modal.pill(.{ .x = b.x + @divTrunc(b.w - 44, 2), .y = b.y + 7, .w = 44, .h = 4 }, theme.muted);
+            }
             if (kinds[a.page] == .alert_dialog) {
                 const r = a.modalBounds();
                 modal.text(r.x + 22, r.y + 52, a.clear_alert.description, theme.muted);
@@ -669,9 +836,33 @@ const App = struct {
     }
 
     fn click(a: *App, x: i32, y: i32) void {
+        if (a.menuPage() and a.actions_menu.anchor != null) {
+            for (a.actions_menu.labels, 0..) |_, i| if (a.actions_menu.row(a.viewport(), i).contains(x, y)) {
+                a.chooseMenu(i);
+                return;
+            };
+            a.actions_menu.anchor = null;
+            if (a.specimen().contains(x, y)) return;
+        }
+        if (a.datePage() and (kinds[a.page] == .calendar or a.date_picker.opened)) {
+            for ([_]bool{ false, true }) |next| if (ui.Calendar.monthButton(a.dateBounds(), next).contains(x, y)) {
+                a.dateGrid().cursor.shiftMonth(if (next) 1 else -1);
+                a.focus = .specimen;
+                return;
+            };
+            if (a.dateGrid().hit(a.dateBounds(), x, y)) |day| {
+                a.focus = .specimen;
+                a.dateGrid().cursor.day = day;
+                a.dateCommit();
+                return;
+            }
+            a.date_picker.opened = false;
+        }
+
+        if (kinds[a.page] == .popover and a.floating.opened and !a.specimen().contains(x, y) and !a.floatBounds().contains(x, y)) a.floating.opened = false;
         if (a.currentDialog().opened) {
             a.keyboard_focus = false;
-            for (0..2) |i| if (a.dialogControl(i).contains(x, y)) {
+            for (0..if (kinds[a.page] == .command) a.commands.query.control.count + 1 else @as(usize, 2)) |i| if (a.dialogControl(i).contains(x, y)) {
                 if (a.pressed_modal == i) a.dialogAction(i);
                 a.pressed_modal = null;
                 return;
@@ -760,7 +951,7 @@ const App = struct {
                 .segmented_control => a.views.click(a.specimen(), x, y),
                 .switch_control => a.toggle.activate(),
                 .checkbox => a.checkbox.activate(),
-                .form, .fieldset, .field => {},
+                .otp_field, .form, .fieldset, .field => {},
                 .toolbar => if (a.tools.hit(a.specimen(), x, y)) |i| a.navAction(i),
                 .breadcrumb => for (0..a.trail.current) |i| {
                     if (a.trail.cell(a.specimen(), i).contains(x, y)) {
@@ -774,8 +965,20 @@ const App = struct {
                         break;
                     }
                 },
+                .toast, .tooltip, .popover, .preview_card => a.floatActivate(),
+                .calendar => {},
+                .sidebar => for (0..a.sidebar.count()) |i| {
+                    if (a.sidebar.row(a.specimen(), i).contains(x, y)) {
+                        a.sidebar.activate(i);
+                        break;
+                    }
+                },
+                .table, .scroll_area => {},
+                .menu => a.actions_menu.open(a.specimen()),
+                .context_menu => {},
+                .date_picker => a.date_picker.open(),
                 .select => a.preview_scale.open(),
-                .dialog, .alert_dialog, .sheet => a.openDialog(),
+                .dialog, .alert_dialog, .sheet, .drawer, .command => a.openDialog(),
                 .autocomplete, .combobox => {
                     a.suggestions().open();
                     a.browsing_suggestions = false;
@@ -804,8 +1007,69 @@ const App = struct {
     }
 
     fn key(a: *App, code: s.SDL_Keycode, shift: bool) void {
+        if (kinds[a.page] == .scroll_area and a.focus == .specimen) {
+            switch (code) {
+                s.SDLK_UP, s.SDLK_DOWN => a.scroll.scroll(code == s.SDLK_DOWN, 1),
+                s.SDLK_PAGEUP, s.SDLK_PAGEDOWN => a.scroll.scroll(code == s.SDLK_PAGEDOWN, a.scroll.visible),
+                s.SDLK_HOME, s.SDLK_END => a.scroll.scroll(code == s.SDLK_END, a.scroll.rows.len),
+                else => {},
+            }
+            if (code != s.SDLK_TAB) return;
+        }
+        if (a.menuPage() and a.focus == .specimen) {
+            if (a.actions_menu.anchor != null) {
+                switch (code) {
+                    s.SDLK_ESCAPE, s.SDLK_TAB => a.actions_menu.anchor = null,
+                    s.SDLK_UP, s.SDLK_DOWN => a.actions_menu.move(code == s.SDLK_DOWN),
+                    s.SDLK_RETURN, s.SDLK_SPACE => a.chooseMenu(a.actions_menu.active),
+                    else => {},
+                }
+                if (code != s.SDLK_TAB) return;
+            } else if (code == s.SDLK_APPLICATION or (shift and code == s.SDLK_F10)) {
+                a.actions_menu.open(a.specimen());
+                return;
+            }
+        }
+        if (a.focus == .specimen and a.datePage() and (kinds[a.page] == .calendar or a.date_picker.opened)) {
+            const cursor = &a.dateGrid().cursor;
+            switch (code) {
+                s.SDLK_LEFT => cursor.shift(-1),
+                s.SDLK_RIGHT => cursor.shift(1),
+                s.SDLK_UP => cursor.shift(-7),
+                s.SDLK_DOWN => cursor.shift(7),
+                s.SDLK_PAGEUP => cursor.shiftMonth(-1),
+                s.SDLK_PAGEDOWN => cursor.shiftMonth(1),
+                s.SDLK_SPACE, s.SDLK_RETURN => a.dateCommit(),
+                s.SDLK_TAB, s.SDLK_ESCAPE => a.date_picker.opened = false,
+                else => {},
+            }
+            if (code != s.SDLK_TAB) return;
+        }
+        if (a.floatingPage() and a.focus == .specimen) {
+            if (code == s.SDLK_ESCAPE) {
+                a.floating.opened = false;
+                a.hint_dismissed = true;
+                a.toast.deadline = null;
+                return;
+            }
+            if (code == s.SDLK_TAB) a.floating.opened = false;
+        }
         if (a.currentDialog().opened) {
             a.keyboard_focus = true;
+            if (kinds[a.page] == .command) {
+                const q = &a.commands.query.control;
+                switch (code) {
+                    s.SDLK_ESCAPE => a.dismissDialog(),
+                    s.SDLK_TAB, s.SDLK_UP, s.SDLK_DOWN => q.move(code == s.SDLK_DOWN or (code == s.SDLK_TAB and !shift)),
+                    s.SDLK_RETURN => a.dialogAction(q.cursor + 1),
+                    s.SDLK_BACKSPACE, s.SDLK_DELETE => {
+                        q.editor.erase(code == s.SDLK_BACKSPACE);
+                        q.filter();
+                    },
+                    else => {},
+                }
+                return;
+            }
             switch (code) {
                 s.SDLK_ESCAPE => a.dismissDialog(),
                 s.SDLK_TAB => a.currentDialog().traverse(shift, 2),
@@ -932,6 +1196,15 @@ const App = struct {
             }
         }
         if ((a.textPage() or kinds[a.page] == .fieldset or kinds[a.page] == .form) and a.focus == .specimen and code != s.SDLK_TAB) {
+            if (kinds[a.page] == .otp_field) {
+                switch (code) {
+                    s.SDLK_LEFT, s.SDLK_RIGHT => a.otp.editor.move(code == s.SDLK_RIGHT),
+                    s.SDLK_HOME, s.SDLK_END => a.otp.editor.lineEdge(code == s.SDLK_END),
+                    s.SDLK_BACKSPACE, s.SDLK_DELETE => a.otp.editor.erase(code == s.SDLK_BACKSPACE),
+                    else => {},
+                }
+                return;
+            }
             if (kinds[a.page] == .textarea) {
                 switch (code) {
                     s.SDLK_RETURN, s.SDLK_KP_ENTER => a.notes.insert("\n") catch {},
@@ -1077,8 +1350,17 @@ const App = struct {
                 .pagination => if (activate) a.navAction(a.page_focus) else {
                     a.page_focus = (a.page_focus + (if (back) @as(usize, 2) else 1)) % 3;
                 },
+                .toast, .tooltip, .popover, .preview_card => if (activate) a.floatActivate(),
+                .calendar => {},
+                .sidebar => if (activate) a.sidebar.activate(a.sidebar.focus) else {
+                    const count = a.sidebar.count();
+                    a.sidebar.focus = (a.sidebar.focus + if (back) count - 1 else @as(usize, 1)) % count;
+                },
+                .table, .scroll_area => {},
+                .menu, .context_menu => if (activate) a.actions_menu.open(a.specimen()),
+                .date_picker => if (activate) a.date_picker.open(),
                 .button => if (activate) a.button.begin(),
-                .dialog, .alert_dialog, .sheet => if (activate) a.openDialog(),
+                .dialog, .alert_dialog, .sheet, .drawer, .command => if (activate) a.openDialog(),
                 .toggle => if (activate) a.bold.activate(),
                 .toggle_group => if (activate) a.alignment.activate(a.alignment.cursor) else a.alignment.move(!back),
                 .radio_group => {
@@ -1087,7 +1369,7 @@ const App = struct {
                 .checkbox_group => {
                     if (activate) _ = a.overlays.activate(a.overlays.cursor) else _ = a.overlays.move(!back, true);
                 },
-                .autocomplete, .combobox, .select, .form, .fieldset, .field, .input_group, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .card, .frame, .empty, .group, .spinner, .skeleton, .kbd, .avatar, .separator, .alert, .progress, .badge, .slider, .meter => {},
+                .autocomplete, .combobox, .select, .form, .fieldset, .field, .input_group, .otp_field, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .card, .frame, .empty, .group, .spinner, .skeleton, .kbd, .avatar, .separator, .alert, .progress, .badge, .slider, .meter => {},
             },
         }
     }
@@ -1096,6 +1378,7 @@ const App = struct {
         return switch (kinds[a.page]) {
             .card, .frame, .empty, .group, .spinner, .skeleton, .kbd, .avatar, .separator, .alert, .progress, .badge, .meter => false,
             .slider => !a.opacity.disabled,
+            .table => false,
             .breadcrumb => a.trail.current > 0,
             .button => !a.button.disabled,
             .toggle => !a.bold.disabled,
@@ -1118,12 +1401,18 @@ const ExplorerAccess = struct {
     pages: [kinds.len]*access.Node,
     page: ?usize = null,
     specimen: ?*access.Node = null,
-    children: [4]*access.Node = undefined,
+    children: [31]*access.Node = undefined,
     form_fields: [2][3]*access.Node = undefined,
     form_button: *access.Node = undefined,
+    menu_node: ?*access.Node = null,
+    month_buttons: ?[2]*access.Node = null,
+    menu_items: [3]*access.Node = undefined,
+    floating_node: ?*access.Node = null,
     form_result: ?*access.Node = null,
     nav_count: usize = 0,
     modal: ?*access.Node = null,
+    command_count: usize = 0,
+    command_nodes: [3]*access.Node = undefined,
     modal_controls: [2]*access.Node = undefined,
     select_list: ?*access.Node = null,
     suggestions_revision: usize = 0,
@@ -1164,9 +1453,10 @@ const ExplorerAccess = struct {
         const info: ui.AccessibleNode = switch (kinds[app.page]) {
             .select => app.preview_scale.node(focused),
             .autocomplete, .combobox => .{ .name = app.suggestions().picker.name, .role = .combobox, .expanded = app.suggestions().picker.opened, .focused = focused and !app.browsing_suggestions, .disabled = false },
+            .toast, .tooltip, .popover, .preview_card => app.floatTrigger().node(focused),
             .button => app.button.node(focused),
-            .alert_dialog, .dialog, .sheet => blk: {
-                var n = if (kinds[app.page] == .alert_dialog) app.clear_trigger.node(focused) else if (kinds[app.page] == .sheet) app.sheet_trigger.node(focused) else app.settings_trigger.node(focused);
+            .alert_dialog, .dialog, .sheet, .drawer, .command => blk: {
+                var n = if (kinds[app.page] == .alert_dialog) app.clear_trigger.node(focused) else if (kinds[app.page] == .command) app.command_trigger.node(focused) else if (kinds[app.page] == .drawer) app.drawer_trigger.node(focused) else if (kinds[app.page] == .sheet) app.sheet_trigger.node(focused) else app.settings_trigger.node(focused);
                 n.disabled = covered;
                 break :blk n;
             },
@@ -1185,6 +1475,12 @@ const ExplorerAccess = struct {
                 .pagination => "Pages",
                 else => unreachable,
             }, .role = if (kinds[app.page] == .toolbar) .toolbar else .group, .disabled = false, .focused = false },
+            .calendar => .{ .role = .group, .name = "Review calendar", .disabled = false, .focused = false },
+            .date_picker => (ui.Button{ .label = "Choose date" }).node(focused and !app.date_picker.opened),
+            .menu, .context_menu => app.menuTrigger().node(focused and app.actions_menu.anchor == null),
+            .table => .{ .name = "Clip inventory", .role = .table, .disabled = false, .focused = false },
+            .scroll_area => .{ .name = "Scenes", .role = .scroll_area, .disabled = false, .focused = focused },
+            .sidebar => .{ .name = "Track navigation", .role = .group, .disabled = false, .focused = false },
             .kbd => app.shortcut.node(),
             .avatar => app.avatar.node(),
             .separator => .{ .name = "Audio track divider", .role = .separator, .disabled = false, .focused = false },
@@ -1211,6 +1507,9 @@ const ExplorerAccess = struct {
             }
         }
         if (changed) {
+            a.menu_node = null;
+            a.month_buttons = null;
+            a.floating_node = null;
             a.select_list = null;
             if (a.page != null and kinds[a.page.?] == .form) {
                 for (a.form_fields) |nodes| {
@@ -1233,6 +1532,57 @@ const ExplorerAccess = struct {
             a.specimen = access.add(a.tree.window, info, control_id);
         }
         access.update(a.specimen.?, info);
+        if (app.menuPage()) {
+            access.chez_description(a.specimen.?, app.applied_action.ptr);
+            if (app.actions_menu.anchor != null) {
+                const fresh = a.menu_node == null;
+                if (fresh) a.menu_node = access.add(a.specimen.?, .{ .role = .menu, .name = "Marker actions", .disabled = false, .focused = false }, 0);
+                for (app.actions_menu.labels, 0..) |label, i| {
+                    const n = ui.AccessibleNode{ .name = label, .role = .menu_item, .disabled = false, .focused = focused and i == app.actions_menu.active };
+                    if (fresh) a.menu_items[i] = access.add(a.menu_node.?, n, @intCast(control_id + i + 1)) else access.update(a.menu_items[i], n);
+                }
+            } else if (a.menu_node) |old| {
+                access.remove(a.specimen.?, old);
+                a.menu_node = null;
+            }
+        }
+        if (changed and kinds[app.page] == .table) for (0..app.table.rows.len + 1) |i| {
+            const values = if (i == 0) app.table.headers else app.table.rows[i - 1];
+            const row = access.add(a.specimen.?, .{ .name = if (i == 0) "Columns" else values[0], .role = .table_row, .disabled = false, .focused = false }, 0);
+            for (values) |v| _ = access.add(row, .{ .name = v, .role = if (i == 0) .column_header else .table_cell, .disabled = false, .focused = false }, 0);
+        };
+        if (app.datePage()) {
+            if (kinds[app.page] == .calendar or app.date_picker.opened) {
+                if (a.month_buttons == null) {
+                    var buttons: [2]*access.Node = undefined;
+                    for ([_][:0]const u8{ "Previous month", "Next month" }, 0..) |label, i| buttons[i] = access.add(a.specimen.?, (ui.Button{ .label = label }).node(false), @intCast(150 + i));
+                    a.month_buttons = buttons;
+                }
+            } else if (a.month_buttons) |buttons| {
+                for (buttons) |button| access.remove(a.specimen.?, button);
+                a.month_buttons = null;
+            }
+        }
+        var date_label: [32]u8 = undefined;
+        if (kinds[app.page] == .date_picker) if (app.date_picker.calendar.selected) |date| access.chez_description(a.specimen.?, date.format(&date_label).ptr);
+        if (app.floatingPage()) {
+            if (app.floatVisible() and a.floating_node == null) {
+                const n = ui.AccessibleNode{ .name = switch (kinds[app.page]) {
+                    .tooltip => app.tip.text,
+                    .preview_card => app.preview.name,
+                    .popover => "Interview A",
+                    .toast => app.toast.message,
+                    else => unreachable,
+                }, .role = if (kinds[app.page] == .toast) .notification else if (kinds[app.page] == .tooltip) .tooltip else .group, .disabled = false, .focused = false };
+                a.floating_node = access.add(a.specimen.?, n, 0);
+                if (kinds[app.page] == .preview_card) access.chez_description(a.floating_node.?, app.preview.detail.ptr);
+                if (kinds[app.page] == .popover) access.chez_description(a.floating_node.?, "Duration 00:04:32");
+                if (kinds[app.page] == .tooltip) access.chez_description(a.specimen.?, app.tip.text.ptr);
+            } else if (!app.floatVisible() and a.floating_node != null) {
+                access.remove(a.specimen.?, a.floating_node.?);
+                a.floating_node = null;
+            }
+        }
         if (changed and kinds[app.page] == .group) for ([_][:0]const u8{ "Video", "Audio", "Captions" }) |label| {
             _ = access.add(a.specimen.?, .{ .name = label, .role = .label, .disabled = false, .focused = false }, 0);
         };
@@ -1247,11 +1597,31 @@ const ExplorerAccess = struct {
                 a.modal = access.add(a.tree.window, if (alert) app.clear_alert.node() else app.currentDialog().node(), 0);
                 if (alert) access.chez_description(a.modal.?, app.clear_alert.description.ptr);
             }
-            const first = window_focused and app.currentDialog().focus == 0;
-            const second = window_focused and app.currentDialog().focus == 1;
-            const nodes = [_]ui.AccessibleNode{ if (alert) app.clear_alert.cancel_button.node(first) else app.guides.node(first), if (alert) app.clear_alert.confirm_button.node(second) else app.done.node(second) };
-            for (nodes, 0..) |n, i| {
-                if (fresh) a.modal_controls[i] = access.add(a.modal.?, n, @intCast(300 + i)) else access.update(a.modal_controls[i], n);
+            if (kinds[app.page] == .command) {
+                const q = &app.commands.query.control;
+                if (fresh) {
+                    a.command_count = 0;
+                    a.modal_controls[0] = access.add(a.modal.?, .{ .role = .entry, .name = "Search commands", .disabled = false, .focused = window_focused }, 0);
+                }
+                access.chez_text(a.modal_controls[0], q.editor.value().ptr, @intCast(q.editor.caret));
+                while (a.command_count > q.count) {
+                    a.command_count -= 1;
+                    access.remove(a.modal.?, a.command_nodes[a.command_count]);
+                }
+                for (q.results[0..q.count], 0..) |option, i| {
+                    const n = ui.AccessibleNode{ .name = option.label, .role = .option, .disabled = false, .selected = i == q.cursor, .focused = false };
+                    if (i >= a.command_count) {
+                        a.command_nodes[i] = access.add(a.modal.?, n, @intCast(301 + i));
+                        a.command_count += 1;
+                    } else access.update(a.command_nodes[i], n);
+                }
+            } else {
+                const first = window_focused and app.currentDialog().focus == 0;
+                const second = window_focused and app.currentDialog().focus == 1;
+                const nodes = [_]ui.AccessibleNode{ if (alert) app.clear_alert.cancel_button.node(first) else app.guides.node(first), if (alert) app.clear_alert.confirm_button.node(second) else app.done.node(second) };
+                for (nodes, 0..) |n, i| {
+                    if (fresh) a.modal_controls[i] = access.add(a.modal.?, n, @intCast(300 + i)) else access.update(a.modal_controls[i], n);
+                }
             }
         } else if (a.modal) |old| {
             access.remove(a.tree.window, old);
@@ -1342,9 +1712,13 @@ const ExplorerAccess = struct {
                 access.chez_text(a.children[1], app.filter.editor.value().ptr, @intCast(app.filter.editor.offset()));
                 const button = app.filter.action.node(focused and app.filter.focus == .action);
                 if (changed) a.children[2] = access.add(a.specimen.?, button, control_id + 2) else access.update(a.children[2], button);
-            } else if (kinds[app.page] == .textarea) access.chez_multiline_text(a.children[1], app.notes.value().ptr, @intCast(app.notes.offset())) else access.chez_text(a.children[1], app.field.value().ptr, @intCast(app.field.offset()));
+            } else if (kinds[app.page] == .otp_field) access.chez_text(a.children[1], app.otp.editor.value().ptr, @intCast(app.otp.editor.caret)) else if (kinds[app.page] == .textarea) access.chez_multiline_text(a.children[1], app.notes.value().ptr, @intCast(app.notes.offset())) else access.chez_text(a.children[1], app.field.value().ptr, @intCast(app.field.offset()));
         }
         const count = switch (kinds[app.page]) {
+            .calendar => @as(usize, app.calendar.cursor.daysInMonth()),
+            .date_picker => if (app.date_picker.opened) @as(usize, app.date_picker.calendar.cursor.daysInMonth()) else 0,
+            .sidebar => app.sidebar.count(),
+            .scroll_area => app.scroll.visible,
             .toolbar => app.tools.items.len,
             .breadcrumb => app.trail.current + 1,
             .pagination => 3,
@@ -1355,11 +1729,19 @@ const ExplorerAccess = struct {
             .tabs => app.tabs.items.len,
             else => 0,
         };
-        const rebuild_nav = !changed and kinds[app.page] == .breadcrumb and a.nav_count != count;
+        const rebuild_nav = !changed and (kinds[app.page] == .breadcrumb or app.datePage() or kinds[app.page] == .sidebar) and a.nav_count != count;
         if (rebuild_nav) for (0..a.nav_count) |i| access.remove(a.specimen.?, a.children[i]);
         a.nav_count = count;
         for (0..count) |i| {
             const child = switch (kinds[app.page]) {
+                .calendar, .date_picker => blk: {
+                    const grid = app.dateGrid();
+                    var d = grid.cursor;
+                    d.day = @intCast(i + 1);
+                    break :blk ui.AccessibleNode{ .role = .toggle_button, .name = d.format(&date_label), .disabled = false, .focused = focused and grid.cursor.day == i + 1, .pressed = if (grid.selected) |chosen| std.meta.eql(chosen, d) else false };
+                },
+                .sidebar => ui.AccessibleNode{ .name = app.sidebar.label(i), .role = .toggle_button, .pressed = if (i == 0) app.sidebar.expanded else i == app.sidebar.selected + 1, .disabled = false, .focused = focused and i == app.sidebar.focus },
+                .scroll_area => ui.AccessibleNode{ .name = app.scroll.rows[app.scroll.first + i], .role = .label, .disabled = false, .focused = false },
                 .toolbar => app.tools.items[i].node(focused and app.tools.focus == i),
                 .breadcrumb => ui.AccessibleNode{ .name = app.trail.path[i], .role = if (i == app.trail.current) .label else .link, .disabled = false, .focused = focused and i < app.trail.current and app.trail.focus == i },
                 .pagination => ui.AccessibleNode{ .name = App.page_labels[i], .role = .toggle_button, .disabled = false, .focused = focused and app.page_focus == i, .pressed = i == app.paging.current },
@@ -1403,7 +1785,7 @@ const ExplorerAccess = struct {
     fn activate(ptr: *anyopaque, id: c_uint) callconv(.c) bool {
         const app: *App = @ptrCast(@alignCast(ptr));
         if (app.currentDialog().opened) {
-            if (id < 300 or id > 301) return false;
+            if (id < 300 or id > if (kinds[app.page] == .command) 300 + app.commands.query.control.count else @as(usize, 301)) return false;
             app.dialogAction(id - 300);
         } else if (id >= 1 and id <= kinds.len) {
             app.suggestions().cancel();
@@ -1424,6 +1806,18 @@ const ExplorerAccess = struct {
             app.focus = .appearance;
         } else if ((kinds[app.page] == .toolbar or kinds[app.page] == .breadcrumb or kinds[app.page] == .pagination) and id > control_id and id <= control_id + 3) {
             app.navAction(id - control_id - 1);
+        } else if (kinds[app.page] == .sidebar and id > control_id and id <= control_id + app.sidebar.count()) {
+            app.focus = .specimen;
+            app.sidebar.activate(id - control_id - 1);
+        } else if (app.menuPage() and app.actions_menu.anchor != null and id > control_id and id <= control_id + 3) {
+            app.chooseMenu(id - control_id - 1);
+        } else if (app.datePage() and (id == 150 or id == 151)) {
+            app.dateGrid().cursor.shiftMonth(if (id == 151) 1 else -1);
+            app.focus = .specimen;
+        } else if (app.datePage() and id > control_id and id <= control_id + app.dateGrid().cursor.daysInMonth()) {
+            app.focus = .specimen;
+            app.dateGrid().cursor.day = @intCast(id - control_id);
+            app.dateCommit();
         } else if (app.suggestionPage() and id >= control_id) {
             app.focus = .specimen;
             app.browsing_suggestions = false;
@@ -1526,6 +1920,7 @@ pub fn main(init: std.process.Init) !void {
         }
         if (args.len >= 9 and kinds[app.page] == .form and std.mem.eql(u8, args[8], "invalid")) app.submitPreset();
         if (args.len >= 9 and std.mem.eql(u8, args[8], "focused")) {
+            if (kinds[app.page] == .otp_field) _ = app.otp.insert("314");
             app.focus = .specimen;
             if (kinds[app.page] == .switch_control) app.toggle.activate();
         }
@@ -1594,7 +1989,7 @@ pub fn main(init: std.process.Init) !void {
             _ = s.SDL_SetCursor(cursor);
             last_cursor = cursor;
         }
-        const editing = !capture and (app.suggestionPage() or app.textPage() or kinds[app.page] == .fieldset or (kinds[app.page] == .form and !app.preset.button_focus)) and app.focus == .specimen and (kinds[app.page] != .input_group or app.filter.focus == .entry) and s.SDL_GetWindowFlags(window) & s.SDL_WINDOW_INPUT_FOCUS != 0;
+        const editing = !capture and ((kinds[app.page] == .command and app.commands.dialog.opened) or app.suggestionPage() or app.textPage() or kinds[app.page] == .fieldset or (kinds[app.page] == .form and !app.preset.button_focus)) and app.focus == .specimen and (kinds[app.page] != .input_group or app.filter.focus == .entry) and s.SDL_GetWindowFlags(window) & s.SDL_WINDOW_INPUT_FOCUS != 0;
         if (editing != s.SDL_TextInputActive(window)) {
             if (editing) {
                 _ = s.SDL_StartTextInput(window);
@@ -1608,6 +2003,41 @@ pub fn main(init: std.process.Init) !void {
         const now = s.SDL_GetTicks();
         const before = app.hover;
         var animating = app.animate(now - previous);
+        if (app.context_hold) |hold| {
+            if (kinds[app.page] != .context_menu) app.context_hold = null else if (now >= hold.deadline) {
+                ui.ContextMenu.open(&app.actions_menu, hold.x, hold.y);
+                app.focus = .specimen;
+                app.context_hold = null;
+                app.held_open = true;
+                dirty = true;
+            } else animating = true;
+        }
+        if (app.floating_page != app.page) {
+            app.actions_menu.anchor = null;
+            app.date_picker.opened = false;
+            app.floating.opened = false;
+            app.toast.deadline = null;
+            app.hint_dismissed = false;
+            app.floating_page = app.page;
+        }
+        if (capture and app.menuPage() and args.len >= 9 and std.mem.eql(u8, args[8], "open")) {
+            app.focus = .specimen;
+            app.actions_menu.open(app.specimen());
+        }
+        if (capture and kinds[app.page] == .date_picker and args.len >= 9 and std.mem.eql(u8, args[8], "open")) {
+            app.focus = .specimen;
+            app.date_picker.open();
+        }
+        if (capture and app.floatingPage() and args.len >= 9 and std.mem.eql(u8, args[8], "open")) {
+            app.focus = .specimen;
+            app.floating.opened = true;
+            app.toast.show(now);
+        }
+        if (kinds[app.page] == .toast and app.toast.deadline != null) {
+            dirty = app.toast.advance(now) or dirty;
+            animating = animating or app.toast.deadline != null;
+        }
+
         if ((kinds[app.page] == .spinner or kinds[app.page] == .skeleton) and !app.reduced_motion and !capture) {
             const quantum: u64 = if (kinds[app.page] == .spinner) 90 else 60;
             const tick = now - now % quantum;
@@ -1695,13 +2125,38 @@ pub fn main(init: std.process.Init) !void {
             else => false,
         };
         switch (event.type) {
-            s.SDL_EVENT_MOUSE_WHEEL => if (!app.currentDialog().opened and app.pointer_x >= 0 and app.pointer_x < 212 and event.wheel.y != 0) {
+            s.SDL_EVENT_MOUSE_WHEEL => if (kinds[app.page] == .scroll_area and app.specimen().contains(app.pointer_x, app.pointer_y) and event.wheel.y != 0) {
+                app.scroll.scroll(event.wheel.y < 0, 1);
+                dirty = true;
+            } else if (!app.currentDialog().opened and app.pointer_x >= 0 and app.pointer_x < 212 and event.wheel.y != 0) {
                 const old = app.first_row;
                 app.first_row = if (event.wheel.y > 0) old -| 1 else @min(old + 1, kinds.len - app.capacity());
                 dirty = dirty or old != app.first_row;
             },
             s.SDL_EVENT_MOUSE_MOTION => if (s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
+                const visible = app.floatVisible();
+                const was_over = app.specimen().contains(app.pointer_x, app.pointer_y);
                 _ = app.pointer(@intFromFloat(@floor(event.motion.x)), @intFromFloat(@floor(event.motion.y)));
+                if (app.context_hold) |hold| if (@abs(hold.x - app.pointer_x) > 6 or @abs(hold.y - app.pointer_y) > 6) {
+                    app.context_hold = null;
+                };
+                if (!was_over and app.specimen().contains(app.pointer_x, app.pointer_y)) app.hint_dismissed = false;
+                dirty = dirty or visible != app.floatVisible();
+                if (app.menuPage() and app.actions_menu.anchor != null) {
+                    for (app.actions_menu.labels, 0..) |_, i| if (app.actions_menu.row(app.viewport(), i).contains(app.pointer_x, app.pointer_y)) {
+                        dirty = dirty or app.actions_menu.active != i;
+                        app.actions_menu.active = i;
+                        break;
+                    };
+                }
+                if (app.drawer.drag_start != null) {
+                    app.drawer.move(app.pointer_y);
+                    dirty = true;
+                }
+                if (app.scroll.grab != null) {
+                    app.scroll.drag(app.specimen(), app.pointer_y);
+                    dirty = true;
+                }
                 if (kinds[app.page] == .select) if (app.preview_scale.hit(app.preview_scale.popup(app.specimen(), app.height - 8), app.pointer_x, app.pointer_y)) |i| {
                     dirty = dirty or i != app.preview_scale.active;
                     app.preview_scale.active = i;
@@ -1713,10 +2168,21 @@ pub fn main(init: std.process.Init) !void {
                 }
             },
             s.SDL_EVENT_WINDOW_MOUSE_LEAVE => {
+                const visible = app.floatVisible();
                 _ = app.pointer(-1, -1);
+                dirty = dirty or visible != app.floatVisible();
             },
             s.SDL_EVENT_QUIT => return,
             s.SDL_EVENT_TEXT_INPUT => if (editing and event.text.text != null) {
+                if (kinds[app.page] == .command) {
+                    app.commands.query.control.insert(std.mem.span(event.text.text)) catch continue;
+                    dirty = true;
+                    continue;
+                }
+                if (kinds[app.page] == .otp_field) {
+                    dirty = app.otp.insert(std.mem.span(event.text.text)) or dirty;
+                    continue;
+                }
                 if (app.suggestionPage()) {
                     app.suggestions().insert(std.mem.span(event.text.text)) catch continue;
                     app.browsing_suggestions = false;
@@ -1743,6 +2209,11 @@ pub fn main(init: std.process.Init) !void {
             s.SDL_EVENT_KEY_UP => app.keyUp(event.key.key),
             s.SDL_EVENT_WINDOW_FOCUS_LOST => {
                 app.pressed_modal = null;
+                app.context_hold = null;
+                app.held_open = false;
+                app.scroll.grab = null;
+                app.drawer.drag_start = null;
+                app.drawer.displacement = 0;
                 app.suggestions().cancel();
                 app.browsing_suggestions = false;
                 app.preview_scale.cancel();
@@ -1754,8 +2225,23 @@ pub fn main(init: std.process.Init) !void {
                 app.opacity.dragging = false;
                 _ = s.SDL_CaptureMouse(false);
             },
-            s.SDL_EVENT_MOUSE_BUTTON_DOWN => if (event.button.button == s.SDL_BUTTON_LEFT and app.currentDialog().opened and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
-                app.pressed_modal = for (0..2) |i| {
+            s.SDL_EVENT_MOUSE_BUTTON_DOWN => if (event.button.button == s.SDL_BUTTON_RIGHT and kinds[app.page] == .context_menu and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
+                const x: i32 = @intFromFloat(event.button.x);
+                const y: i32 = @intFromFloat(event.button.y);
+                if (app.specimen().contains(x, y)) {
+                    app.focus = .specimen;
+                    ui.ContextMenu.open(&app.actions_menu, x, y);
+                }
+            } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .context_menu and app.actions_menu.anchor == null and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
+                const x: i32 = @intFromFloat(event.button.x);
+                const y: i32 = @intFromFloat(event.button.y);
+                if (app.specimen().contains(x, y)) app.context_hold = .{ .x = x, .y = y, .deadline = s.SDL_GetTicks() + 500 };
+            } else if (event.button.button == s.SDL_BUTTON_LEFT and app.currentDialog().opened and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
+                if (kinds[app.page] == .drawer and event.button.y < @as(f32, @floatFromInt(app.modalBounds().y + 18)) and event.button.y >= @as(f32, @floatFromInt(app.modalBounds().y))) {
+                    app.drawer.begin(@intFromFloat(event.button.y));
+                    _ = s.SDL_CaptureMouse(true);
+                }
+                app.pressed_modal = for (0..if (kinds[app.page] == .command) app.commands.query.control.count + 1 else @as(usize, 2)) |i| {
                     if (app.dialogControl(i).contains(@intFromFloat(event.button.x), @intFromFloat(event.button.y))) break i;
                 } else null;
             } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .button) {
@@ -1777,6 +2263,11 @@ pub fn main(init: std.process.Init) !void {
                     app.filter.focus = .action;
                     app.keyboard_focus = false;
                 }
+            } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .scroll_area and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
+                if (app.scroll.begin(app.specimen(), @intFromFloat(event.button.x), @intFromFloat(event.button.y))) {
+                    app.focus = .specimen;
+                    _ = s.SDL_CaptureMouse(true);
+                }
             } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .slider and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
                 if (app.opacity.begin(app.specimen(), @intFromFloat(event.button.x), @intFromFloat(event.button.y))) {
                     app.focus = .specimen;
@@ -1784,9 +2275,25 @@ pub fn main(init: std.process.Init) !void {
                 }
             },
             s.SDL_EVENT_MOUSE_BUTTON_UP => if (event.button.button == s.SDL_BUTTON_LEFT) {
+                app.context_hold = null;
+                if (app.held_open) {
+                    app.held_open = false;
+                    continue;
+                }
                 if (s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
                     const x: i32 = @intFromFloat(@floor(event.button.x));
                     const y: i32 = @intFromFloat(@floor(event.button.y));
+                    if (app.scroll.grab != null) {
+                        app.scroll.drag(app.specimen(), y);
+                        app.scroll.grab = null;
+                        _ = s.SDL_CaptureMouse(false);
+                        continue;
+                    }
+                    if (app.drawer.drag_start != null) {
+                        app.drawer.release();
+                        _ = s.SDL_CaptureMouse(false);
+                        continue;
+                    }
                     if (kinds[app.page] == .form) if (app.preset.fieldset.hit(app.specimen(), x, y)) |i| {
                         const r = app.preset.fieldset.editRect(app.specimen(), i);
                         if (r.contains(x, y)) app.preset.fieldset.fields[i].editor.place(canvas, r, x);
@@ -1801,7 +2308,7 @@ pub fn main(init: std.process.Init) !void {
                         } else if (kinds[app.page] == .number_field) {
                             const r = ui.NumberField.editRect(app.specimen());
                             if (r.contains(x, y)) app.frames.editor.place(canvas, r, x);
-                        } else if (kinds[app.page] == .field) app.export_name.editor.place(canvas, app.specimen(), x) else if (kinds[app.page] == .textarea) app.notes.placeMultiline(canvas, app.specimen(), x, y) else app.field.place(canvas, app.specimen(), x);
+                        } else if (kinds[app.page] == .field) app.export_name.editor.place(canvas, app.specimen(), x) else if (kinds[app.page] == .otp_field) app.otp.place(app.specimen(), x) else if (kinds[app.page] == .textarea) app.notes.placeMultiline(canvas, app.specimen(), x, y) else app.field.place(canvas, app.specimen(), x);
                     }
                     if (app.opacity.dragging) app.opacity.drag(app.specimen(), x) else app.click(x, y);
                 }

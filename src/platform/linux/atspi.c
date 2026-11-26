@@ -29,7 +29,44 @@ static bool actionable(AtkObject *obj) {
   return role == ATK_ROLE_PUSH_BUTTON || role == ATK_ROLE_TOGGLE_BUTTON ||
          role == ATK_ROLE_RADIO_BUTTON || role == ATK_ROLE_CHECK_BOX ||
          role == ATK_ROLE_PAGE_TAB || role == ATK_ROLE_COMBO_BOX ||
-         role == ATK_ROLE_LIST_ITEM || role == ATK_ROLE_LINK;
+         role == ATK_ROLE_LIST_ITEM || role == ATK_ROLE_LINK ||
+         role == ATK_ROLE_MENU_ITEM;
+}
+typedef ChezAccessible ChezTable;
+typedef ChezAccessibleClass ChezTableClass;
+static void table_interface(AtkTableIface *iface);
+G_DEFINE_TYPE_WITH_CODE(ChezTable, chez_table, chez_accessible_get_type(),
+                        G_IMPLEMENT_INTERFACE(ATK_TYPE_TABLE, table_interface))
+static void chez_table_class_init(ChezTableClass *klass) { (void)klass; }
+static void chez_table_init(ChezTable *node) { (void)node; }
+
+static ChezAccessible *borrow_child(ChezAccessible *parent, gint index) {
+  if (!parent || index < 0 || (guint)index >= parent->children->len)
+    return NULL;
+  return g_ptr_array_index(parent->children, index);
+}
+static gint table_rows(AtkTable *table) {
+  return MAX(0, (gint)((ChezTable *)table)->children->len - 1);
+}
+static gint table_columns(AtkTable *table) {
+  ChezAccessible *headers = borrow_child((ChezTable *)table, 0);
+  return headers ? (gint)headers->children->len : 0;
+}
+static AtkObject *table_header(AtkTable *table, gint column) {
+  return (AtkObject *)borrow_child(borrow_child((ChezTable *)table, 0), column);
+}
+static AtkObject *table_cell(AtkTable *table, gint row, gint column) {
+  if (row < 0 || row >= table_rows(table))
+    return NULL;
+  ChezAccessible *cell =
+      borrow_child(borrow_child((ChezTable *)table, row + 1), column);
+  return cell ? ATK_OBJECT(g_object_ref(cell)) : NULL;
+}
+static void table_interface(AtkTableIface *iface) {
+  iface->get_n_rows = table_rows;
+  iface->get_n_columns = table_columns;
+  iface->ref_at = table_cell;
+  iface->get_column_header = table_header;
 }
 typedef struct {
   ChezAccessible base;
@@ -211,6 +248,7 @@ static AtkStateSet *states(AtkObject *obj) {
     if (actionable(obj) || atk_object_get_role(obj) == ATK_ROLE_SLIDER ||
         atk_object_get_role(obj) == ATK_ROLE_SPIN_BUTTON ||
         atk_object_get_role(obj) == ATK_ROLE_PANEL ||
+        atk_object_get_role(obj) == ATK_ROLE_SCROLL_PANE ||
         atk_object_get_role(obj) == ATK_ROLE_ENTRY)
       atk_state_set_add_state(set, ATK_STATE_FOCUSABLE);
   }
@@ -242,7 +280,8 @@ static AtkStateSet *states(AtkObject *obj) {
       atk_object_get_role(obj) != ATK_ROLE_PAGE_TAB &&
       atk_object_get_role(obj) != ATK_ROLE_COMBO_BOX &&
       atk_object_get_role(obj) != ATK_ROLE_LIST_ITEM &&
-      atk_object_get_role(obj) != ATK_ROLE_LINK)
+      atk_object_get_role(obj) != ATK_ROLE_LINK &&
+      atk_object_get_role(obj) != ATK_ROLE_MENU_ITEM)
     atk_state_set_add_state(set, ATK_STATE_CHECKABLE);
   if (node->pressed)
     atk_state_set_add_state(set, ATK_STATE_CHECKED);
@@ -274,13 +313,16 @@ ChezAccessible *chez_node(ChezAccessible *parent, enum ChezRole role,
       ATK_ROLE_FORM,          ATK_ROLE_COMBO_BOX,     ATK_ROLE_LIST_BOX,
       ATK_ROLE_LIST_ITEM,     ATK_ROLE_COMBO_BOX,     ATK_ROLE_DIALOG,
       ATK_ROLE_ALERT,         ATK_ROLE_IMAGE,         ATK_ROLE_SEPARATOR,
-      ATK_ROLE_NOTIFICATION,  ATK_ROLE_TOOL_BAR,      ATK_ROLE_LINK};
+      ATK_ROLE_NOTIFICATION,  ATK_ROLE_TOOL_BAR,      ATK_ROLE_LINK,
+      ATK_ROLE_TOOL_TIP,      ATK_ROLE_MENU,          ATK_ROLE_MENU_ITEM,
+      ATK_ROLE_TABLE,         ATK_ROLE_TABLE_ROW,     ATK_ROLE_COLUMN_HEADER,
+      ATK_ROLE_TABLE_CELL,    ATK_ROLE_SCROLL_PANE};
   ChezAccessible *node = g_object_new(
       role == CHEZ_SLIDER || role == CHEZ_METER || role == CHEZ_SPIN_BUTTON
           ? chez_range_get_type()
-      : role == CHEZ_ENTRY || role == CHEZ_COMBOBOX
-          ? chez_entry_get_type()
-          : chez_accessible_get_type(),
+      : role == CHEZ_ENTRY || role == CHEZ_COMBOBOX ? chez_entry_get_type()
+      : role == CHEZ_TABLE                          ? chez_table_get_type()
+                           : chez_accessible_get_type(),
       NULL);
   node->id = id;
   atk_object_initialize(ATK_OBJECT(node), NULL);
@@ -339,6 +381,10 @@ void chez_expanded(ChezAccessible *node, bool expanded) {
   }
 }
 static AtkObject *get_root(void) { return ATK_OBJECT(application); }
+void chez_name(ChezAccessible *node, const char *name) {
+  if (g_strcmp0(atk_object_get_name(ATK_OBJECT(node)), name) != 0)
+    atk_object_set_name(ATK_OBJECT(node), name);
+}
 void chez_description(ChezAccessible *node, const char *text) {
   if (g_strcmp0(atk_object_get_description(ATK_OBJECT(node)), text) != 0)
     atk_object_set_description(ATK_OBJECT(node), text);
