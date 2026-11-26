@@ -9,7 +9,7 @@
 - [ ] [Calendar](https://coss.com/ui/docs/components/calendar.md): A date picker for selecting single dates, ranges, or multiple dates.
 - [ ] [Card](https://coss.com/ui/docs/components/card.md): A content container for grouping related information.
 - [x] [Checkbox](https://coss.com/ui/docs/components/checkbox.md): A binary toggle input for selecting one or multiple options.
-- [ ] [Checkbox Group](https://coss.com/ui/docs/components/checkbox-group.md): A collection of related checkboxes with group-level control.
+- [x] [Checkbox Group](https://coss.com/ui/docs/components/checkbox-group.md): A collection of related checkboxes with group-level control.
 - [ ] [Collapsible](https://coss.com/ui/docs/components/collapsible.md): A component that toggles visibility of content sections.
 - [ ] [Combobox](https://coss.com/ui/docs/components/combobox.md): An input combined with a list of predefined items to select.
 - [ ] [Command](https://coss.com/ui/docs/components/command.md): A command palette component built with Dialog and Autocomplete for searching and executing commands.
@@ -35,7 +35,7 @@
 - [ ] [Popover](https://coss.com/ui/docs/components/popover.md): A floating container that appears near a trigger element.
 - [ ] [Preview Card](https://coss.com/ui/docs/components/preview-card.md): A rich preview component for displaying linked content.
 - [x] [Progress](https://coss.com/ui/docs/components/progress.md): A visual indicator showing the completion status of a task.
-- [ ] [Radio Group](https://coss.com/ui/docs/components/radio-group.md): A set of mutually exclusive options presented as radio buttons.
+- [x] [Radio Group](https://coss.com/ui/docs/components/radio-group.md): A set of mutually exclusive options presented as radio buttons.
 - [ ] [Scroll Area](https://coss.com/ui/docs/components/scroll-area.md): A container with custom scrollbars for overflow content.
 - [ ] [Select](https://coss.com/ui/docs/components/select.md): A common form component for choosing a predefined value in a dropdown menu.
 - [ ] [Separator](https://coss.com/ui/docs/components/separator.md): A visual divider for separating content sections.

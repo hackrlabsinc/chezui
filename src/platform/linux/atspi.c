@@ -19,10 +19,12 @@ G_DEFINE_TYPE_WITH_CODE(ChezAccessible, chez_accessible, ATK_TYPE_OBJECT,
 
 static bool actionable(AtkObject *obj) {
   AtkRole role = atk_object_get_role(obj);
-  return role == ATK_ROLE_PUSH_BUTTON || role == ATK_ROLE_TOGGLE_BUTTON;
+  return role == ATK_ROLE_PUSH_BUTTON || role == ATK_ROLE_TOGGLE_BUTTON ||
+         role == ATK_ROLE_RADIO_BUTTON || role == ATK_ROLE_CHECK_BOX;
 }
 static gint action_count(AtkAction *obj) {
-  return actionable(ATK_OBJECT(obj)) ? 1 : 0;
+  ChezAccessible *node = (ChezAccessible *)obj;
+  return actionable(ATK_OBJECT(obj)) && node->enabled && node->attached ? 1 : 0;
 }
 static const gchar *action_name(AtkAction *obj, gint i) {
   return i == 0 && action_count(obj) ? "activate" : NULL;
@@ -68,7 +70,7 @@ static AtkStateSet *states(AtkObject *obj) {
   }
   if (node->focused)
     atk_state_set_add_state(set, ATK_STATE_FOCUSED);
-  if (atk_object_get_role(obj) == ATK_ROLE_TOGGLE_BUTTON)
+  if (actionable(obj) && atk_object_get_role(obj) != ATK_ROLE_PUSH_BUTTON)
     atk_state_set_add_state(set, ATK_STATE_CHECKABLE);
   if (node->pressed)
     atk_state_set_add_state(set, ATK_STATE_CHECKED);
@@ -93,7 +95,8 @@ ChezAccessible *chez_node(ChezAccessible *parent, enum ChezRole role,
                           const char *name, unsigned id) {
   static const AtkRole roles[] = {ATK_ROLE_APPLICATION, ATK_ROLE_FRAME,
                                   ATK_ROLE_GROUPING, ATK_ROLE_PUSH_BUTTON,
-                                  ATK_ROLE_TOGGLE_BUTTON};
+                                  ATK_ROLE_TOGGLE_BUTTON, ATK_ROLE_RADIO_BUTTON,
+                                  ATK_ROLE_CHECK_BOX};
   ChezAccessible *node = g_object_new(chez_accessible_get_type(), NULL);
   node->id = id;
   atk_object_initialize(ATK_OBJECT(node), NULL);

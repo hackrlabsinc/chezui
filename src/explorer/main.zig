@@ -33,7 +33,7 @@ const Canvas = struct {
     pub fn rounded(c: Canvas, r: Rect, radius_px: i32, rgb: u24) void {
         const radius: f32 = @floatFromInt(radius_px);
         if (c.shader) |shader| {
-            if (shader.paint(c.renderer, rect(r), radius, rgb, c.density)) return;
+            if (shader.paint(c.renderer, rect(r), radius, rgb, c.density, 0, 1)) return;
         }
         const h: f32 = @floatFromInt(r.h);
         const rows: usize = @intFromFloat(@ceil(h * c.density));
@@ -51,7 +51,12 @@ const Canvas = struct {
         }
     }
 
-    fn text(c: Canvas, x: i32, y: i32, label: [:0]const u8, rgb: u24) void {
+    pub fn shadow(c: Canvas, r: Rect, radius: i32, blur: f32, offset: i32, t: ui.Theme) void {
+        var bounds = rect(r);
+        bounds.y += @floatFromInt(offset);
+        if (c.shader) |shader| _ = shader.paint(c.renderer, bounds, @floatFromInt(radius), t.shadow_color, c.density, blur, t.shadow_opacity);
+    }
+    pub fn text(c: Canvas, x: i32, y: i32, label: [:0]const u8, rgb: u24) void {
         c.typeAt(x, y, label, rgb, 14, false);
     }
 
@@ -87,7 +92,37 @@ const App = struct {
     button: ui.Button = .{ .label = "Add marker" },
     bold: ui.Toggle = .{ .label = "Bold" },
     alignment: ui.ToggleGroup,
+    quality: ui.RadioGroup = .{ .name = "Playback quality", .options = &.{} },
+    overlays: ui.CheckboxGroup = .{ .name = "Viewer overlays", .options = &.{} },
     markers: usize = 0,
+    hover: [3]f32 = .{ 0, 0, 0 },
+    hovered: ?usize = null,
+    pointer_x: i32 = -1,
+    pointer_y: i32 = -1,
+    reduced_motion: bool = false,
+
+    fn pointer(a: *App, x: i32, y: i32) bool {
+        a.pointer_x = x;
+        a.pointer_y = y;
+        a.hovered = switch (kinds[a.page]) {
+            .radio_group => a.quality.hit(a.specimen(), x, y),
+            .checkbox_group => a.overlays.hit(a.specimen(), x, y),
+            else => if (a.interactive() and a.specimen().contains(x, y)) 0 else null,
+        };
+        if (a.hovered != null or a.themeRect().contains(x, y)) return true;
+        for (0..kinds.len) |i| if (row(i).contains(x, y)) return true;
+        return false;
+    }
+    fn animate(a: *App, elapsed_ms: u64) bool {
+        const step: f32 = if (a.reduced_motion) 1 else @min(1, @as(f32, @floatFromInt(elapsed_ms)) / 120);
+        var active = false;
+        for (&a.hover, 0..) |*level, i| {
+            const target: f32 = if (a.hovered == i) 1 else 0;
+            level.* = if (level.* < target) @min(target, level.* + step) else @max(target, level.* - step);
+            active = active or level.* != target;
+        }
+        return active;
+    }
 
     fn actionPage(a: App) bool {
         return switch (kinds[a.page]) {
@@ -105,6 +140,7 @@ const App = struct {
     }
 
     fn specimen(a: App) Rect {
+        if (a.choicePage()) return .{ .x = 252, .y = 232, .w = @min(576, a.width - 288), .h = 132 };
         const w: i32 = switch (kinds[a.page]) {
             .segmented_control => 240,
             .switch_control => 46,
@@ -113,14 +149,19 @@ const App = struct {
             .badge => 76,
             .button, .toggle => 118,
             .toggle_group => 212,
+            .radio_group, .checkbox_group => unreachable,
         };
         const h: i32 = switch (kinds[a.page]) {
             .switch_control, .checkbox => 24,
             .progress => 8,
             .badge => 28,
             .segmented_control, .button, .toggle, .toggle_group => 38,
+            .radio_group, .checkbox_group => unreachable,
         };
         return .{ .x = @min(a.width - 48, 824) - w, .y = 224 - @divTrunc(h, 2), .w = w, .h = h };
+    }
+    fn choicePage(a: App) bool {
+        return kinds[a.page] == .radio_group or kinds[a.page] == .checkbox_group;
     }
 
     fn draw(a: App, c: Canvas) void {
@@ -133,13 +174,15 @@ const App = struct {
         c.text(24, 87, "Components", theme.muted);
         for (kinds, 0..) |kind, i| {
             const r = row(i);
-            if (i == a.page) c.rounded(r, 8, theme.raised);
+            if (i == a.page) c.rounded(r, 8, theme.raised) else if (r.contains(a.pointer_x, a.pointer_y)) c.rounded(r, 8, ui.blend(theme.panel, theme.raised, 0.5));
             c.text(r.x + 12, r.y + 8, kind.title(), theme.ink);
         }
         c.text(240, 22, "Component explorer", theme.muted);
         c.typeAt(240, 85, kinds[a.page].title(), theme.ink, 32, false);
         c.text(240, 154, "Preview", theme.muted);
-        c.rounded(.{ .x = 240, .y = 184, .w = @min(608, a.width - 264), .h = 80 }, 12, theme.panel);
+        const surface = Rect{ .x = 240, .y = 184, .w = @min(608, a.width - 264), .h = if (a.choicePage()) 192 else 80 };
+        c.shadow(surface, 12, 4, 3, theme);
+        c.rounded(surface, 12, theme.panel);
         c.text(260, 214, switch (kinds[a.page]) {
             .switch_control => "Show guides",
             .checkbox => "Snap to grid",
@@ -149,16 +192,23 @@ const App = struct {
             .button => if (a.markers == 0) "Markers" else "Marker added",
             .toggle => "Text style",
             .toggle_group => "Alignment",
+            .radio_group => a.quality.name,
+            .checkbox_group => a.overlays.name,
         }, theme.ink);
+        var interactive_theme = theme;
+        interactive_theme.raised = ui.blend(theme.raised, theme.ink, 0.12 * a.hover[0]);
+        interactive_theme.accent = ui.blend(theme.accent, theme.on_accent, 0.09 * a.hover[0]);
         switch (kinds[a.page]) {
-            .segmented_control => a.views.draw(c, a.specimen(), theme),
-            .switch_control => a.toggle.draw(c, a.specimen(), theme),
-            .checkbox => a.checkbox.draw(c, a.specimen(), theme),
+            .segmented_control => a.views.draw(c, a.specimen(), interactive_theme),
+            .switch_control => a.toggle.draw(c, a.specimen(), interactive_theme),
+            .checkbox => a.checkbox.draw(c, a.specimen(), interactive_theme),
             .progress => (ui.Progress{ .fraction = 0.62 }).draw(c, a.specimen(), theme),
             .badge => (ui.Badge{ .label = "In review" }).draw(c, a.specimen(), theme),
-            .button => a.button.draw(c, a.specimen(), theme, a.focus == .specimen),
-            .toggle => a.bold.draw(c, a.specimen(), theme, a.focus == .specimen),
-            .toggle_group => a.alignment.draw(c, a.specimen(), theme, a.focus == .specimen),
+            .button => a.button.draw(c, a.specimen(), interactive_theme, a.focus == .specimen),
+            .toggle => a.bold.draw(c, a.specimen(), interactive_theme, a.focus == .specimen),
+            .toggle_group => a.alignment.draw(c, a.specimen(), interactive_theme, a.focus == .specimen),
+            .radio_group => a.quality.drawHovered(c, a.specimen(), theme, a.focus == .specimen, &a.hover),
+            .checkbox_group => a.overlays.drawHovered(c, a.specimen(), theme, a.focus == .specimen, &a.hover),
         }
         const focused = switch (a.focus) {
             .catalog => row(a.page),
@@ -166,7 +216,7 @@ const App = struct {
             .specimen => a.specimen(),
         };
         c.color(theme.ink);
-        if (!(a.actionPage() and a.focus == .specimen)) _ = s.SDL_RenderRect(c.renderer, &Canvas.rect(.{ .x = focused.x - 3, .y = focused.y - 3, .w = focused.w + 6, .h = focused.h + 6 }));
+        if (!((a.actionPage() or a.choicePage()) and a.focus == .specimen)) _ = s.SDL_RenderRect(c.renderer, &Canvas.rect(.{ .x = focused.x - 3, .y = focused.y - 3, .w = focused.w + 6, .h = focused.h + 6 }));
         if (a.actionPage() and a.height >= 580) {
             c.text(240, 298, "States", theme.muted);
             for ([_][:0]const u8{ "Default", "Focused", "Pressed", "Disabled" }, 0..) |label, i| {
@@ -199,6 +249,8 @@ const App = struct {
             a.focus = .appearance;
             a.appearance.click(a.themeRect(), x, y);
         } else if (a.interactive() and a.specimen().contains(x, y)) {
+            if (kinds[a.page] == .radio_group and !a.quality.click(a.specimen(), x, y)) return;
+            if (kinds[a.page] == .checkbox_group and !a.overlays.click(a.specimen(), x, y)) return;
             a.focus = .specimen;
             switch (kinds[a.page]) {
                 .segmented_control => a.views.click(a.specimen(), x, y),
@@ -210,6 +262,7 @@ const App = struct {
                 .toggle => a.bold.activate(),
                 .toggle_group => a.alignment.click(a.specimen(), x, y),
                 .progress, .badge => {},
+                .radio_group, .checkbox_group => {},
             }
         }
     }
@@ -217,8 +270,13 @@ const App = struct {
     fn key(a: *App, code: s.SDL_Keycode, shift: bool) void {
         if (code == s.SDLK_TAB) {
             a.button.down = false;
+            if (kinds[a.page] == .checkbox_group and a.focus == .specimen and a.overlays.move(!shift, false)) return;
             a.focus = @fromBackingInt(@intCast((@as(usize, @backingInt(a.focus)) + (if (shift) @as(usize, 2) else 1)) % 3));
             if (a.focus == .specimen and !a.interactive()) a.focus = if (shift) .catalog else .appearance;
+            if (a.focus == .specimen and kinds[a.page] == .checkbox_group) {
+                a.overlays.cursor = if (shift) a.overlays.options.len - 1 else 0;
+                if (a.overlays.options[a.overlays.cursor].disabled) _ = a.overlays.move(!shift, true);
+            }
             return;
         }
         const back = code == s.SDLK_LEFT or code == s.SDLK_UP;
@@ -238,6 +296,12 @@ const App = struct {
                 .button => if (activate) a.button.begin(),
                 .toggle => if (activate) a.bold.activate(),
                 .toggle_group => if (activate) a.alignment.activate(a.alignment.cursor) else a.alignment.move(!back),
+                .radio_group => {
+                    if (activate) _ = a.quality.activate(a.quality.cursor) else _ = a.quality.move(!back, true);
+                },
+                .checkbox_group => {
+                    if (activate) _ = a.overlays.activate(a.overlays.cursor) else _ = a.overlays.move(!back, true);
+                },
                 .progress, .badge => {},
             },
         }
@@ -249,6 +313,8 @@ const App = struct {
             .button => !a.button.disabled,
             .toggle => !a.bold.disabled,
             .toggle_group => a.alignment.focusable(),
+            .checkbox_group => a.overlays.focusable(),
+            .radio_group => a.quality.focusable(),
             else => true,
         };
     }
@@ -288,22 +354,34 @@ const ExplorerAccess = struct {
             .button => app.button.node(focused),
             .toggle => app.bold.node(focused),
             .toggle_group => app.alignment.node(),
+            .radio_group => app.quality.node(),
+            .checkbox_group => app.overlays.node(),
             .switch_control => control("Show guides", focused, app.toggle.checked),
             .checkbox => control("Snap to grid", focused, app.checkbox.checked),
             else => .{ .name = kinds[app.page].title(), .role = .group, .disabled = false, .focused = false },
         };
-        if (a.page != app.page) {
+        const changed = a.page != app.page;
+        if (changed) {
             if (a.specimen) |old| access.remove(a.tree.window, old);
             a.page = app.page;
             a.specimen = access.add(a.tree.window, info, control_id);
-            if (kinds[app.page] == .toggle_group) for (app.alignment.items, 0..) |_, i| {
-                a.children[i] = access.add(a.specimen.?, app.alignment.child(i, focused), @intCast(control_id + 1 + i));
-            };
         }
         access.update(a.specimen.?, info);
-        if (kinds[app.page] == .toggle_group) for (app.alignment.items, 0..) |_, i| {
-            access.update(a.children[i], app.alignment.child(i, focused));
+        const count = switch (kinds[app.page]) {
+            .toggle_group => app.alignment.items.len,
+            .radio_group => app.quality.options.len,
+            .checkbox_group => app.overlays.options.len,
+            else => 0,
         };
+        for (0..count) |i| {
+            const child = switch (kinds[app.page]) {
+                .toggle_group => app.alignment.child(i, focused),
+                .radio_group => app.quality.child(i, focused),
+                .checkbox_group => app.overlays.child(i, focused),
+                else => unreachable,
+            };
+            if (changed) a.children[i] = access.add(a.specimen.?, child, @intCast(control_id + 1 + i)) else access.update(a.children[i], child);
+        }
     }
     fn activate(ptr: *anyopaque, id: c_uint) callconv(.c) bool {
         const app: *App = @ptrCast(@alignCast(ptr));
@@ -321,6 +399,11 @@ const ExplorerAccess = struct {
         } else if (kinds[app.page] == .toggle_group and id > control_id and id <= control_id + app.alignment.items.len) {
             app.focus = .specimen;
             app.alignment.activate(id - control_id - 1);
+        } else if (app.choicePage() and id > control_id) {
+            const i = id - control_id - 1;
+            const applied = if (kinds[app.page] == .radio_group) app.quality.activate(i) else app.overlays.activate(i);
+            if (!applied) return false;
+            app.focus = .specimen;
         } else return false;
         var event = std.mem.zeroes(s.SDL_Event);
         event.type = s.SDL_EVENT_USER;
@@ -352,7 +435,9 @@ pub fn main(init: std.process.Init) !void {
     const engine = s.TTF_CreateRendererTextEngine(renderer) orelse return sdlError();
     defer s.TTF_DestroyRendererTextEngine(engine);
     var items = [_]ui.Toggle{ .{ .label = "Left", .pressed = true }, .{ .label = "Center" }, .{ .label = "Right" } };
-    var app: App = .{ .width = w, .height = h, .alignment = .{ .name = "Alignment", .items = &items } };
+    var quality = [_]ui.ChoiceOption{ .{ .label = "Full resolution", .checked = true }, .{ .label = "Proxy media", .disabled = true }, .{ .label = "Half resolution" } };
+    var overlays = [_]ui.ChoiceOption{ .{ .label = "Safe margins", .checked = true }, .{ .label = "Tracking points", .disabled = true }, .{ .label = "Grid lines" } };
+    var app: App = .{ .width = w, .height = h, .alignment = .{ .name = "Alignment", .items = &items }, .quality = ui.RadioGroup.init("Playback quality", &quality), .overlays = ui.CheckboxGroup.init("Viewer overlays", &overlays) };
     if (capture and args.len >= 7) {
         for (kinds, 0..) |kind, i| {
             if (std.mem.eql(u8, kind.title(), args[6])) {
@@ -377,6 +462,11 @@ pub fn main(init: std.process.Init) !void {
     }
     var accessibility: ?ExplorerAccess = if (capture) null else ExplorerAccess.init(&app);
     defer if (accessibility) |*a| a.tree.deinit();
+    const hand = s.SDL_CreateSystemCursor(s.SDL_SYSTEM_CURSOR_POINTER);
+    defer s.SDL_DestroyCursor(hand);
+    var previous = s.SDL_GetTicks();
+    const motion = s.SDL_getenv("CHEZUI_REDUCED_MOTION");
+    app.reduced_motion = motion != null and std.mem.eql(u8, std.mem.span(motion), "1");
     while (true) {
         var pw: c_int = 0;
         var ph: c_int = 0;
@@ -390,6 +480,17 @@ pub fn main(init: std.process.Init) !void {
         app.height = @intFromFloat(@as(f32, @floatFromInt(ph)) / canvas.density);
         _ = s.SDL_SetRenderScale(renderer, canvas.density, canvas.density);
         if (capture and args.len >= 6 and std.mem.eql(u8, args[5], "light")) app.appearance.selected = 1;
+        if (capture and args.len >= 9 and std.mem.eql(u8, args[8], "hover")) {
+            const box = app.specimen();
+            app.pointer_x = box.x + 15;
+            app.pointer_y = box.y + box.h - 15;
+            app.reduced_motion = true;
+        }
+        const clickable = app.pointer(app.pointer_x, app.pointer_y);
+        if (hand != null) _ = s.SDL_SetCursor(if (clickable) hand else s.SDL_GetDefaultCursor());
+        const now = s.SDL_GetTicks();
+        const animating = app.animate(now - previous);
+        previous = now;
         app.draw(canvas);
         if (capture) {
             const frame = s.SDL_RenderReadPixels(renderer, null) orelse return sdlError();
@@ -401,13 +502,23 @@ pub fn main(init: std.process.Init) !void {
         if (!s.SDL_RenderPresent(renderer)) return sdlError();
         if (accessibility) |*a| a.sync(&app, s.SDL_GetWindowFlags(window) & s.SDL_WINDOW_INPUT_FOCUS != 0);
         var event: s.SDL_Event = undefined;
-        if (accessibility == null or !accessibility.?.tree.available) {
+        if (animating) {
+            if (accessibility != null and accessibility.?.tree.available) access.chez_atspi_dispatch();
+            if (!s.SDL_WaitEventTimeout(&event, 12)) continue;
+        } else if (accessibility == null or !accessibility.?.tree.available) {
             if (!s.SDL_WaitEvent(&event)) return sdlError();
         } else while (true) {
             access.chez_atspi_dispatch();
             if (s.SDL_WaitEventTimeout(&event, 32)) break;
         }
+        if (!animating) previous = s.SDL_GetTicks();
         switch (event.type) {
+            s.SDL_EVENT_MOUSE_MOTION => if (s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
+                _ = app.pointer(@intFromFloat(@floor(event.motion.x)), @intFromFloat(@floor(event.motion.y)));
+            },
+            s.SDL_EVENT_WINDOW_MOUSE_LEAVE => {
+                _ = app.pointer(-1, -1);
+            },
             s.SDL_EVENT_QUIT => return,
             s.SDL_EVENT_KEY_DOWN => if (!event.key.repeat) app.key(event.key.key, event.key.mod & s.SDL_KMOD_SHIFT != 0),
             s.SDL_EVENT_KEY_UP => app.keyUp(event.key.key),
@@ -430,6 +541,24 @@ pub fn main(init: std.process.Init) !void {
 fn sdlError() error{SDL} {
     std.log.err("{s}", .{s.SDL_GetError()});
     return error.SDL;
+}
+
+test "pointer affordance fades between enabled rows without moving keyboard focus" {
+    var choices = [_]ui.ChoiceOption{ .{ .label = "One" }, .{ .label = "Unavailable", .disabled = true }, .{ .label = "Three" } };
+    var app = App{ .alignment = .{ .name = "Alignment", .items = &.{} }, .quality = ui.RadioGroup.init("Quality", &choices) };
+    for (kinds, 0..) |kind, i| if (kind == .radio_group) {
+        app.page = i;
+        break;
+    };
+    const box = app.specimen();
+    try std.testing.expect(app.pointer(box.x + 2, box.y + 2));
+    try std.testing.expect(app.animate(60) and app.hover[0] == 0.5);
+    try std.testing.expect(!app.pointer(box.x + 2, box.y + 46));
+    try std.testing.expect(!app.animate(60) and app.hover[0] == 0);
+    app.reduced_motion = true;
+    try std.testing.expect(app.pointer(box.x + 2, box.y + 90));
+    try std.testing.expect(!app.animate(0) and app.hover[2] == 1);
+    try std.testing.expect(app.focus == .catalog and app.quality.cursor == 0 and !choices[2].checked);
 }
 
 test "keyboard routes activation to focused actions and skips disabled specimens" {

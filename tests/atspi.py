@@ -91,3 +91,39 @@ for expected in [
     wait(lambda: expected in events, f"missing {expected}; received {events}")
 print("Alignment: grouping, three toggle buttons; focus and selection independently verified")
 print("PASS: external AT-SPI client received focus and checked-change events")
+
+
+def group_options(page, name, role):
+    group = specimen(page, name, spi.ROLE_GROUPING)
+    first, disabled, last = list(group)
+    assert all(item.getRole() == role for item in group)
+    assert not state(disabled, spi.STATE_ENABLED)
+    assert not state(disabled, spi.STATE_FOCUSABLE)
+    assert disabled.queryAction().nActions == 0
+    assert not state(disabled, spi.STATE_CHECKED)
+    return first, last
+
+
+full, half = group_options("Radio group", "Playback quality", spi.ROLE_RADIO_BUTTON)
+activate(full)
+subprocess.run(["xdotool", "key", "Down"], check=True)
+wait(lambda: state(half, spi.STATE_FOCUSED) and state(half, spi.STATE_CHECKED), "radio arrows select")
+assert not state(full, spi.STATE_CHECKED)
+activate(half)
+assert state(half, spi.STATE_CHECKED)
+subprocess.run(["xdotool", "key", "Down"], check=True)
+wait(lambda: state(full, spi.STATE_FOCUSED) and state(full, spi.STATE_CHECKED), "radio wraps")
+assert not state(half, spi.STATE_CHECKED)
+print("Playback quality: radio buttons; arrows select exactly one, skip Proxy media, and wrap")
+
+margins, grid = group_options("Checkbox group", "Viewer overlays", spi.ROLE_CHECK_BOX)
+subprocess.run(["xdotool", "key", "Tab", "Tab"], check=True)
+wait(lambda: state(grid, spi.STATE_FOCUSED), "Tab skips disabled checkbox")
+assert state(margins, spi.STATE_CHECKED) and not state(grid, spi.STATE_CHECKED)
+subprocess.run(["xdotool", "key", "space"], check=True)
+wait(lambda: state(grid, spi.STATE_CHECKED), "second checkbox selected")
+assert state(margins, spi.STATE_CHECKED)
+subprocess.run(["xdotool", "key", "shift+Tab", "space"], check=True)
+wait(lambda: state(margins, spi.STATE_FOCUSED) and not state(margins, spi.STATE_CHECKED), "first checkbox cleared")
+assert state(grid, spi.STATE_CHECKED)
+print("Viewer overlays: independent checkboxes; Tab and Shift+Tab skip Tracking points")

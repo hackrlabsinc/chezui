@@ -19,10 +19,22 @@ pub const Theme = struct {
     accent: u24,
     on_accent: u24 = 0xffffff,
     muted: u24 = 0xadadae,
+    shadow_color: u24 = 0x000000,
+    shadow_opacity: f32 = 0.16,
 
     pub const dark: Theme = .{ .background = 0x191a1c, .panel = 0x26272a, .raised = 0x404246, .ink = 0xf0f0ed, .accent = 0x0872bc };
-    pub const light: Theme = .{ .background = 0xedece8, .panel = 0xffffff, .raised = 0xdeddd7, .ink = 0x202022, .accent = 0x096fae, .muted = 0x595a5d };
+    pub const light: Theme = .{ .background = 0xedece8, .panel = 0xffffff, .raised = 0xdeddd7, .ink = 0x202022, .accent = 0x096fae, .muted = 0x595a5d, .shadow_opacity = 0.09 };
 };
+
+pub fn blend(base: u24, target: u24, amount: f32) u24 {
+    var rgb: u24 = 0;
+    inline for (.{ 0, 8, 16 }) |shift| {
+        const a: f32 = @floatFromInt((base >> shift) & 255);
+        const b: f32 = @floatFromInt((target >> shift) & 255);
+        rgb |= @as(u24, @intFromFloat(@round(a + (b - a) * std.math.clamp(amount, 0, 1)))) << shift;
+    }
+    return rgb;
+}
 
 pub const Component = enum {
     segmented_control,
@@ -33,6 +45,8 @@ pub const Component = enum {
     button,
     toggle,
     toggle_group,
+    radio_group,
+    checkbox_group,
 
     pub fn title(kind: Component) [:0]const u8 {
         return switch (kind) {
@@ -41,6 +55,8 @@ pub const Component = enum {
             .button => "Button",
             .toggle => "Toggle",
             .toggle_group => "Toggle group",
+            .radio_group => "Radio group",
+            .checkbox_group => "Checkbox group",
             .checkbox => "Checkbox",
             .progress => "Progress",
             .badge => "Badge",
@@ -97,6 +113,9 @@ pub const Switch = struct {
 };
 
 pub const Button = @import("actions.zig").Button;
+pub const RadioGroup = @import("choices.zig").RadioGroup;
+pub const CheckboxGroup = @import("choices.zig").CheckboxGroup;
+pub const ChoiceOption = @import("choices.zig").Option;
 pub const Toggle = @import("actions.zig").Toggle;
 pub const ToggleGroup = @import("actions.zig").ToggleGroup;
 pub const AccessibleNode = @import("actions.zig").AccessibleNode;

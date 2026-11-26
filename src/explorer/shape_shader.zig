@@ -32,15 +32,16 @@ pub const ShapeShader = struct {
         s.SDL_ReleaseGPUShader(self.device, self.shader);
     }
 
-    pub fn paint(self: ShapeShader, renderer: *s.SDL_Renderer, r: s.SDL_FRect, radius: f32, color: u24, density: f32) bool {
+    pub fn paint(self: ShapeShader, renderer: *s.SDL_Renderer, r: s.SDL_FRect, radius: f32, color: u24, density: f32, blur: f32, opacity: f32) bool {
         const uniforms = [12]f32{
             r.x * density,                              r.y * density,                                     r.w * density,                              r.h * density,
-            @as(f32, @floatFromInt(color >> 16)) / 255, @as(f32, @floatFromInt((color >> 8) & 255)) / 255, @as(f32, @floatFromInt(color & 255)) / 255, 1,
-            radius * density,                           0,                                                 0,                                          0,
+            @as(f32, @floatFromInt(color >> 16)) / 255, @as(f32, @floatFromInt((color >> 8) & 255)) / 255, @as(f32, @floatFromInt(color & 255)) / 255, opacity,
+            radius * density,                           blur * density,                                    0,                                          0,
         };
         if (!s.SDL_SetGPURenderStateFragmentUniforms(self.state, 0, &uniforms, @sizeOf(@TypeOf(uniforms)))) return false;
         if (!s.SDL_SetGPURenderState(renderer, self.state)) return false;
         defer _ = s.SDL_SetGPURenderState(renderer, null);
-        return s.SDL_RenderFillRect(renderer, &r);
+        const pad = blur * 3;
+        return s.SDL_RenderFillRect(renderer, &.{ .x = r.x - pad, .y = r.y - pad, .w = r.w + 2 * pad, .h = r.h + 2 * pad });
     }
 };

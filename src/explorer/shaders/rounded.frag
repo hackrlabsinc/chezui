@@ -12,5 +12,11 @@ void main() {
     vec2 local = gl_FragCoord.xy - shape.bounds.xy - halfSize;
     vec2 q = abs(local) - halfSize + shape.radii.x;
     float distance = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - shape.radii.x;
-    pixel = vec4(shape.color.rgb, clamp(0.5 - distance, 0.0, 1.0));
+    float width = max(fwidth(distance), 1.0);
+    float coverage = clamp(0.5 - distance / width, 0.0, 1.0);
+    if (shape.radii.y > 0.0) {
+        float z = max(distance, 0.0) / shape.radii.y;
+        coverage = exp(-0.5 * z * z);
+    }
+    pixel = vec4(shape.color.rgb, coverage * shape.color.a);
 }

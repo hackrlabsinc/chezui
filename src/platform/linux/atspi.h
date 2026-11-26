@@ -8,7 +8,9 @@ enum ChezRole {
   CHEZ_WINDOW,
   CHEZ_GROUP,
   CHEZ_BUTTON,
-  CHEZ_TOGGLE
+  CHEZ_TOGGLE,
+  CHEZ_RADIO,
+  CHEZ_CHECKBOX
 };
 
 ChezAccessible *chez_node(ChezAccessible *parent, enum ChezRole role,
