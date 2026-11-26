@@ -18,7 +18,7 @@
             sdl3
             nixfmt
             ;
-          flags = "-Dsdl-include=${sdl3.dev}/include -Dsdl-lib=${lib.getLib sdl3}/lib";
+          flags = "-Dsdl-include=${sdl3.dev}/include -Dsdl-lib=${lib.getLib sdl3}/lib -Dttf-prefix=${pkgs.sdl3-ttf}";
           root = ''
             if [[ ! -f build.zig.zon || ! -f src/explorer/sdl.h ]]; then
               echo "Run this command from the ChezUI repository root." >&2
@@ -91,6 +91,7 @@
               zig
               nixfmt
               sdl3
+              pkgs.sdl3-ttf
               pkgs.pkg-config
             ];
             shellHook = ''export C_INCLUDE_PATH="${sdl3.dev}/include''${C_INCLUDE_PATH:+:$C_INCLUDE_PATH}"'';

@@ -2,10 +2,15 @@ const std = @import("std");
 const s = @import("sdl");
 const ui = @import("chezui");
 const Rect = ui.Rect;
+const ShapeShader = @import("shape_shader.zig").ShapeShader;
 const kinds = std.enums.values(ui.Component);
 
 const Canvas = struct {
     renderer: *s.SDL_Renderer,
+    engine: *s.TTF_TextEngine,
+    font: *s.TTF_Font,
+    density: f32,
+    shader: ?ShapeShader,
 
     fn color(c: Canvas, rgb: u24) void {
         _ = s.SDL_SetRenderDrawColor(c.renderer, @truncate(rgb >> 16), @truncate(rgb >> 8), @truncate(rgb), 255);
@@ -21,74 +26,128 @@ const Canvas = struct {
     }
 
     pub fn pill(c: Canvas, r: Rect, rgb: u24) void {
-        const radius: f32 = @as(f32, @floatFromInt(r.h)) / 2;
-        for (0..@intCast(r.h)) |row| {
-            const dy = @as(f32, @floatFromInt(row)) + 0.5 - radius;
-            const inset: i32 = @intFromFloat(@round(radius - @sqrt(radius * radius - dy * dy)));
-            c.fill(.{ .x = r.x + inset, .y = r.y + @as(i32, @intCast(row)), .w = r.w - 2 * inset, .h = 1 }, rgb);
+        c.rounded(r, @divTrunc(@min(r.w, r.h), 2), rgb);
+    }
+
+    pub fn rounded(c: Canvas, r: Rect, radius_px: i32, rgb: u24) void {
+        const radius: f32 = @floatFromInt(radius_px);
+        if (c.shader) |shader| {
+            if (shader.paint(c.renderer, rect(r), radius, rgb, c.density)) return;
+        }
+        const h: f32 = @floatFromInt(r.h);
+        const rows: usize = @intFromFloat(@ceil(h * c.density));
+        c.color(rgb);
+        for (0..rows) |row| {
+            const y = (@as(f32, @floatFromInt(row)) + 0.5) / c.density;
+            const dy = @max(0, radius - @min(y, h - y));
+            const inset = radius - @sqrt(@max(0, radius * radius - dy * dy));
+            var strip = rect(r);
+            strip.y += y - 0.5 / c.density;
+            strip.x += inset;
+            strip.w -= 2 * inset;
+            strip.h = 1 / c.density;
+            _ = s.SDL_RenderFillRect(c.renderer, &strip);
         }
     }
 
     fn text(c: Canvas, x: i32, y: i32, label: [:0]const u8, rgb: u24) void {
-        c.color(rgb);
-        _ = s.SDL_RenderDebugText(c.renderer, @floatFromInt(x), @floatFromInt(y), label.ptr);
+        c.typeAt(x, y, label, rgb, 14, false);
+    }
+
+    fn typeAt(c: Canvas, x: i32, y: i32, label: [:0]const u8, rgb: u24, size: f32, centered: bool) void {
+        _ = s.TTF_SetFontSize(c.font, size * c.density);
+        const text_obj = s.TTF_CreateText(c.engine, c.font, label.ptr, label.len) orelse return;
+        defer s.TTF_DestroyText(text_obj);
+        _ = s.TTF_SetTextColor(text_obj, @truncate(rgb >> 16), @truncate(rgb >> 8), @truncate(rgb), 255);
+        var width: c_int = 0;
+        var height: c_int = 0;
+        _ = s.TTF_GetTextSize(text_obj, &width, &height);
+        _ = s.SDL_SetRenderScale(c.renderer, 1, 1);
+        defer _ = s.SDL_SetRenderScale(c.renderer, c.density, c.density);
+        const dx: f32 = if (centered) @as(f32, @floatFromInt(width)) / 2 else 0;
+        const dy: f32 = if (centered) @as(f32, @floatFromInt(height)) / 2 else 0;
+        _ = s.TTF_DrawRendererText(text_obj, @round(@as(f32, @floatFromInt(x)) * c.density - dx), @round(@as(f32, @floatFromInt(y)) * c.density - dy));
     }
 
     pub fn center(c: Canvas, r: Rect, label: [:0]const u8, rgb: u24) void {
-        c.text(r.x + @divFloor(r.w - 8 * @as(i32, @intCast(label.len)), 2), r.y + @divFloor(r.h - 8, 2), label, rgb);
+        c.typeAt(r.x + @divFloor(r.w, 2), r.y + @divFloor(r.h, 2), label, rgb, 14, true);
     }
 };
 
 const App = struct {
-    page: usize = 0,
+    page: usize = 1,
+    width: i32 = 960,
+    height: i32 = 640,
     focus: enum { catalog, specimen, appearance } = .catalog,
     views: ui.SegmentedControl = .{ .labels = &.{ "List", "Board", "Timeline" }, .selected = 1 },
     appearance: ui.SegmentedControl = .{ .labels = &.{ "Dark", "Light" } },
     toggle: ui.Toggle = .{},
+    checkbox: ui.Checkbox = .{ .checked = true },
 
-    const theme_rect: Rect = .{ .x = 580, .y = 20, .w = 156, .h = 32 };
-    const choices: Rect = .{ .x = 330, .y = 218, .w = 312, .h = 42 };
-    const track: Rect = .{ .x = 460, .y = 222, .w = 54, .h = 30 };
+    fn themeRect(a: App) Rect {
+        return .{ .x = a.width - 172, .y = 16, .w = 148, .h = 32 };
+    }
 
     fn row(i: usize) Rect {
         return .{ .x = 16, .y = 120 + @as(i32, @intCast(i)) * 44, .w = 184, .h = 36 };
     }
 
     fn specimen(a: App) Rect {
-        return switch (kinds[a.page]) {
-            .segmented_control => choices,
-            .toggle => track,
+        const w: i32 = switch (kinds[a.page]) {
+            .segmented_control => 240,
+            .toggle => 46,
+            .checkbox => 24,
+            .progress => 128,
+            .badge => 76,
         };
+        const h: i32 = switch (kinds[a.page]) {
+            .toggle, .checkbox => 24,
+            .progress => 8,
+            .badge => 28,
+            .segmented_control => 38,
+        };
+        return .{ .x = @min(a.width - 48, 824) - w, .y = 224 - @divTrunc(h, 2), .w = w, .h = h };
     }
 
     fn draw(a: App, c: Canvas) void {
         const theme = if (a.appearance.selected == 0) ui.Theme.dark else ui.Theme.light;
         c.color(theme.background);
         _ = s.SDL_RenderClear(c.renderer);
-        c.fill(.{ .x = 0, .y = 0, .w = 760, .h = 72 }, theme.panel);
-        c.text(24, 32, "ChezUI / Component explorer", theme.ink);
-        a.appearance.draw(c, theme_rect, theme);
-        c.text(24, 92, "Components", theme.ink);
+        c.fill(.{ .x = 0, .y = 0, .w = 212, .h = a.height }, theme.panel);
+        c.typeAt(24, 19, "ChezUI", theme.ink, 23, false);
+        a.appearance.draw(c, a.themeRect(), theme);
+        c.text(24, 87, "Components", theme.muted);
         for (kinds, 0..) |kind, i| {
             const r = row(i);
-            if (i == a.page) c.pill(r, theme.raised);
-            c.text(r.x + 12, r.y + 14, kind.title(), theme.ink);
+            if (i == a.page) c.rounded(r, 8, theme.raised);
+            c.text(r.x + 12, r.y + 8, kind.title(), theme.ink);
         }
-        c.fill(.{ .x = 224, .y = 88, .w = 512, .h = 282 }, theme.panel);
-        c.text(248, 112, kinds[a.page].title(), theme.ink);
+        c.text(240, 22, "Component explorer", theme.muted);
+        c.typeAt(240, 85, kinds[a.page].title(), theme.ink, 32, false);
+        c.text(240, 154, "Preview", theme.muted);
+        c.rounded(.{ .x = 240, .y = 184, .w = @min(608, a.width - 264), .h = 80 }, 12, theme.panel);
+        c.text(260, 214, switch (kinds[a.page]) {
+            .toggle => "Show guides",
+            .checkbox => "Snap to grid",
+            .progress => "Exporting",
+            .badge => "Review status",
+            .segmented_control => "View",
+        }, theme.ink);
         switch (kinds[a.page]) {
-            .segmented_control => a.views.draw(c, choices, theme),
-            .toggle => a.toggle.draw(c, track, theme),
+            .segmented_control => a.views.draw(c, a.specimen(), theme),
+            .toggle => a.toggle.draw(c, a.specimen(), theme),
+            .checkbox => a.checkbox.draw(c, a.specimen(), theme),
+            .progress => (ui.Progress{ .fraction = 0.62 }).draw(c, a.specimen(), theme),
+            .badge => (ui.Badge{ .label = "In review" }).draw(c, a.specimen(), theme),
         }
         const focused = switch (a.focus) {
             .catalog => row(a.page),
-            .appearance => theme_rect,
+            .appearance => a.themeRect(),
             .specimen => a.specimen(),
         };
         c.color(theme.ink);
         _ = s.SDL_RenderRect(c.renderer, &Canvas.rect(.{ .x = focused.x - 3, .y = focused.y - 3, .w = focused.w + 6, .h = focused.h + 6 }));
-        c.text(24, 400, "Tab: focus    Arrows: choose    Space: activate", theme.ink);
-        _ = s.SDL_RenderPresent(c.renderer);
+        c.text(240, a.height - 38, "Tab   Focus       ↑ ↓   Browse       Space   Activate", theme.muted);
     }
 
     fn click(a: *App, x: i32, y: i32) void {
@@ -99,14 +158,16 @@ const App = struct {
                 return;
             }
         }
-        if (theme_rect.contains(x, y)) {
+        if (a.themeRect().contains(x, y)) {
             a.focus = .appearance;
-            a.appearance.click(theme_rect, x, y);
-        } else if (a.specimen().contains(x, y)) {
+            a.appearance.click(a.themeRect(), x, y);
+        } else if (a.interactive() and a.specimen().contains(x, y)) {
             a.focus = .specimen;
             switch (kinds[a.page]) {
-                .segmented_control => a.views.click(choices, x, y),
+                .segmented_control => a.views.click(a.specimen(), x, y),
                 .toggle => a.toggle.activate(),
+                .checkbox => a.checkbox.activate(),
+                .progress, .badge => {},
             }
         }
     }
@@ -114,6 +175,7 @@ const App = struct {
     fn key(a: *App, code: s.SDL_Keycode, shift: bool) void {
         if (code == s.SDLK_TAB) {
             a.focus = @fromBackingInt(@intCast((@as(usize, @backingInt(a.focus)) + (if (shift) @as(usize, 2) else 1)) % 3));
+            if (a.focus == .specimen and !a.interactive()) a.focus = if (shift) .catalog else .appearance;
             return;
         }
         const back = code == s.SDLK_LEFT or code == s.SDLK_UP;
@@ -121,7 +183,7 @@ const App = struct {
         if (!back and !activate and code != s.SDLK_RIGHT and code != s.SDLK_DOWN) return;
         switch (a.focus) {
             .catalog => if (activate) {
-                a.focus = .specimen;
+                if (a.interactive()) a.focus = .specimen;
             } else {
                 a.page = (a.page + (if (back) kinds.len - 1 else @as(usize, 1))) % kinds.len;
             },
@@ -129,8 +191,17 @@ const App = struct {
             .specimen => switch (kinds[a.page]) {
                 .segmented_control => a.views.move(!back),
                 .toggle => if (activate) a.toggle.activate(),
+                .checkbox => if (activate) a.checkbox.activate(),
+                .progress, .badge => {},
             },
         }
+    }
+
+    fn interactive(a: App) bool {
+        return switch (kinds[a.page]) {
+            .progress, .badge => false,
+            else => true,
+        };
     }
 };
 
@@ -138,27 +209,58 @@ pub fn main(init: std.process.Init) !void {
     const args = try init.minimal.args.toSlice(init.arena.allocator());
     if (!s.SDL_Init(s.SDL_INIT_VIDEO)) return sdlError();
     defer s.SDL_Quit();
-    var window: ?*s.SDL_Window = null;
-    var renderer: ?*s.SDL_Renderer = null;
-    if (!s.SDL_CreateWindowAndRenderer("ChezUI / Component explorer", 760, 436, s.SDL_WINDOW_RESIZABLE, &window, &renderer)) return sdlError();
+    const capture = args.len >= 3 and std.mem.eql(u8, args[1], "--capture");
+    const w = if (capture and args.len >= 5) try std.fmt.parseInt(i32, args[3], 10) else 960;
+    const h = if (capture and args.len >= 5) try std.fmt.parseInt(i32, args[4], 10) else 640;
+    const window = s.SDL_CreateWindow("ChezUI / Component explorer", w, h, s.SDL_WINDOW_RESIZABLE | s.SDL_WINDOW_HIGH_PIXEL_DENSITY) orelse return sdlError();
     defer s.SDL_DestroyWindow(window);
+    const renderer = s.SDL_CreateRenderer(window, "gpu") orelse s.SDL_CreateRenderer(window, null) orelse return sdlError();
     defer s.SDL_DestroyRenderer(renderer);
-    if (!s.SDL_SetRenderLogicalPresentation(renderer, 760, 436, s.SDL_LOGICAL_PRESENTATION_LETTERBOX)) return sdlError();
-    var app: App = .{};
-    const canvas: Canvas = .{ .renderer = renderer.? };
+    _ = s.SDL_SetRenderDrawBlendMode(renderer, s.SDL_BLENDMODE_BLEND);
+    const shader = ShapeShader.init(renderer);
+    defer if (shader) |value| value.deinit();
+    _ = s.SDL_SetWindowMinimumSize(window, 620, 400);
+    if (!s.TTF_Init()) return sdlError();
+    defer s.TTF_Quit();
+    const bytes = @embedFile("fonts/Inter.ttf");
+    const override = s.SDL_getenv("CHEZUI_FONT");
+    const font = (if (override != null) s.TTF_OpenFont(override, 14) else s.TTF_OpenFontIO(s.SDL_IOFromConstMem(bytes.ptr, bytes.len), true, 14)) orelse return sdlError();
+    defer s.TTF_CloseFont(font);
+    const engine = s.TTF_CreateRendererTextEngine(renderer) orelse return sdlError();
+    defer s.TTF_DestroyRendererTextEngine(engine);
+    var app: App = .{ .width = w, .height = h };
+    var canvas: Canvas = .{ .renderer = renderer, .font = font, .engine = engine, .density = 1, .shader = shader };
+    std.debug.print("Renderer: {s}, rounded shader: {}\n", .{ s.SDL_GetRendererName(renderer), shader != null });
     if (args.len == 2 and std.mem.eql(u8, args[1], "--smoke")) {
         for (0..2) |theme| {
             app.appearance.selected = theme;
             for (kinds, 0..) |kind, i| {
                 app.page = i;
                 app.draw(canvas);
+                if (!s.SDL_RenderPresent(renderer)) return sdlError();
                 std.debug.print("{s}: {s}\n", .{ app.appearance.labels[theme], kind.title() });
             }
         }
         return;
     }
     while (true) {
+        var pw: c_int = 0;
+        var ph: c_int = 0;
+        if (!s.SDL_GetRenderOutputSize(renderer, &pw, &ph)) return sdlError();
+        canvas.density = @max(1, s.SDL_GetWindowDisplayScale(window));
+        app.width = @intFromFloat(@as(f32, @floatFromInt(pw)) / canvas.density);
+        app.height = @intFromFloat(@as(f32, @floatFromInt(ph)) / canvas.density);
+        _ = s.SDL_SetRenderScale(renderer, canvas.density, canvas.density);
+        if (capture and args.len >= 6 and std.mem.eql(u8, args[5], "light")) app.appearance.selected = 1;
         app.draw(canvas);
+        if (capture) {
+            const frame = s.SDL_RenderReadPixels(renderer, null) orelse return sdlError();
+            defer s.SDL_DestroySurface(frame);
+            if (!s.SDL_SavePNG(frame, args[2].ptr)) return sdlError();
+            std.debug.print("Captured {d}x{d}: {s}\n", .{ pw, ph, args[2] });
+            return;
+        }
+        if (!s.SDL_RenderPresent(renderer)) return sdlError();
         var event: s.SDL_Event = undefined;
         if (!s.SDL_WaitEvent(&event)) return sdlError();
         switch (event.type) {

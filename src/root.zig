@@ -17,19 +17,27 @@ pub const Theme = struct {
     raised: u24,
     ink: u24,
     accent: u24,
+    on_accent: u24 = 0xffffff,
+    muted: u24 = 0xadadae,
 
     pub const dark: Theme = .{ .background = 0x191a1c, .panel = 0x26272a, .raised = 0x404246, .ink = 0xf0f0ed, .accent = 0x0872bc };
-    pub const light: Theme = .{ .background = 0xedece8, .panel = 0xffffff, .raised = 0xdeddd7, .ink = 0x202022, .accent = 0x096fae };
+    pub const light: Theme = .{ .background = 0xedece8, .panel = 0xffffff, .raised = 0xdeddd7, .ink = 0x202022, .accent = 0x096fae, .muted = 0x595a5d };
 };
 
 pub const Component = enum {
     segmented_control,
     toggle,
+    checkbox,
+    progress,
+    badge,
 
     pub fn title(kind: Component) [:0]const u8 {
         return switch (kind) {
             .segmented_control => "Segmented control",
-            .toggle => "Toggle",
+            .toggle => "Switch",
+            .checkbox => "Checkbox",
+            .progress => "Progress",
+            .badge => "Badge",
         };
     }
 };
@@ -63,7 +71,7 @@ pub const SegmentedControl = struct {
             const cell = self.segment(r, i);
             const active = self.selected == i;
             if (active) canvas.pill(cell, theme.accent);
-            canvas.center(cell, label, if (active) 0xffffff else theme.ink);
+            canvas.center(cell, label, if (active) theme.on_accent else theme.ink);
         }
     }
 };
@@ -78,7 +86,39 @@ pub const Toggle = struct {
     pub fn draw(self: Toggle, canvas: anytype, r: Rect, theme: Theme) void {
         canvas.pill(r, if (self.checked) theme.accent else theme.raised);
         const offset = if (self.checked) r.w - r.h else 0;
-        canvas.pill(.{ .x = r.x + offset + 4, .y = r.y + 4, .w = r.h - 8, .h = r.h - 8 }, if (self.checked) 0xffffff else theme.ink);
+        canvas.pill(.{ .x = r.x + offset + 4, .y = r.y + 4, .w = r.h - 8, .h = r.h - 8 }, if (self.checked) theme.on_accent else theme.ink);
+    }
+};
+
+pub const Switch = Toggle;
+
+pub const Checkbox = struct {
+    checked: bool = false,
+
+    pub fn activate(self: *Checkbox) void {
+        self.checked = !self.checked;
+    }
+
+    pub fn draw(self: Checkbox, canvas: anytype, r: Rect, theme: Theme) void {
+        canvas.rounded(r, 5, if (self.checked) theme.accent else theme.raised);
+        if (self.checked) canvas.center(r, "✓", theme.on_accent);
+    }
+};
+
+pub const Badge = struct {
+    label: [:0]const u8,
+    pub fn draw(self: Badge, canvas: anytype, r: Rect, theme: Theme) void {
+        canvas.pill(r, theme.raised);
+        canvas.center(r, self.label, theme.ink);
+    }
+};
+
+pub const Progress = struct {
+    fraction: f32,
+    pub fn draw(self: Progress, canvas: anytype, r: Rect, theme: Theme) void {
+        canvas.pill(r, theme.raised);
+        const width: i32 = @intFromFloat(@as(f32, @floatFromInt(r.w)) * std.math.clamp(self.fraction, 0, 1));
+        if (width > 0) canvas.rounded(.{ .x = r.x, .y = r.y, .w = width, .h = r.h }, @divTrunc(@min(r.h, width), 2), theme.accent);
     }
 };
 

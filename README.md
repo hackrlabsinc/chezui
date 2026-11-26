@@ -1,10 +1,10 @@
 # ChezUI
 
-A Zig UI library for desktop applications. Its first two components are a segmented control and a toggle. The native component explorer renders the library controls in both dark and light themes.
+A Zig UI library for desktop applications. The native explorer previews the implemented controls in dark and light themes. [Coss coverage](design/coss-coverage.md) tracks the target catalog.
 
 ## Run the explorer
 
-Use Zig 0.17.0 and SDL3 development files:
+Use Zig 0.17.0, SDL 3.4 and SDL3_ttf development files:
 
 ```sh
 zig build explore
@@ -28,6 +28,10 @@ From the repository root:
 | `nix flake check` | Build and verify the package in the Nix sandbox |
 
 Select a component in the sidebar to try it. Tab and Shift+Tab move focus between the catalog, the specimen, and the theme selector. Arrow keys change selections; Space or Enter activates the focused control.
+
+The explorer ships Inter under the SIL Open Font License. Set `CHEZUI_FONT=/path/to/font.ttf` to use another face. Library callers pass a `chezui.Theme` value to each control and own the text backend.
+
+Capture the actual rendered frame with `nix run .#dev -- --capture preview.png 760 460` (append `light` for the light theme). `design/previews/` contains compact and portrait captures. The SDL GPU backend uses a signed-distance fragment shader for rounded edges. When the GPU backend is unavailable, the explorer uses SDL's default renderer. Rebuild the checked-in SPIR-V after shader edits with `glslc src/explorer/shaders/rounded.frag -o src/explorer/shaders/rounded.spv`.
 
 ## Develop
 
