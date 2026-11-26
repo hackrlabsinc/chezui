@@ -24,7 +24,7 @@
 - [ ] [Frame](https://coss.com/ui/docs/components/frame.md): A container component for displaying content in a frame.
 - [ ] [Group](https://coss.com/ui/docs/components/group.md): A container component for grouping related content with consistent styling.
 - [x] [Input](https://coss.com/ui/docs/components/input.md): A native input element.
-- [ ] [Input Group](https://coss.com/ui/docs/components/input-group.md): A flexible component for grouping inputs with addons, buttons, and other elements.
+- [x] [Input Group](https://coss.com/ui/docs/components/input-group.md): A flexible component for grouping inputs with addons, buttons, and other elements.
 - [ ] [Kbd](https://coss.com/ui/docs/components/kbd.md): A component for displaying keyboard keys and shortcuts.
 - [x] [Label](https://coss.com/ui/docs/components/label.md): Renders an accessible label associated with controls.
 - [ ] [Menu](https://coss.com/ui/docs/components/menu.md): A list of actions or options revealed on demand.
