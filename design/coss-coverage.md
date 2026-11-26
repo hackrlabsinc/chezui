@@ -15,7 +15,7 @@
 - [ ] [Command](https://coss.com/ui/docs/components/command.md): A command palette component built with Dialog and Autocomplete for searching and executing commands.
 - [ ] [Context Menu](https://coss.com/ui/docs/components/context-menu.md): A menu that appears at the pointer on right click or long press.
 - [ ] [Date Picker](https://coss.com/ui/docs/components/date-picker.md): A date selection component, often combined with a calendar in a popover or input.
-- [ ] [Dialog](https://coss.com/ui/docs/components/dialog.md): A modal overlay for displaying content that requires user interaction.
+- [x] [Dialog](https://coss.com/ui/docs/components/dialog.md): A modal overlay for displaying content that requires user interaction.
 - [ ] [Drawer](https://coss.com/ui/docs/components/drawer.md): A panel that slides in from the edge of the screen with swipe gestures, snap points, and nested drawer support.
 - [ ] [Empty](https://coss.com/ui/docs/components/empty.md): A container for displaying empty state information.
 - [x] [Field](https://coss.com/ui/docs/components/field.md): A wrapper component for form inputs with labels and validation.

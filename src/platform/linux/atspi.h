@@ -23,7 +23,8 @@ enum ChezRole {
   CHEZ_SELECT,
   CHEZ_LIST_BOX,
   CHEZ_OPTION,
-  CHEZ_COMBOBOX
+  CHEZ_COMBOBOX,
+  CHEZ_DIALOG
 };
 
 ChezAccessible *chez_node(ChezAccessible *parent, enum ChezRole role,

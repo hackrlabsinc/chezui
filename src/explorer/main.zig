@@ -119,6 +119,10 @@ const App = struct {
     quality: ui.RadioGroup = .{ .name = "Playback quality", .options = &.{} },
     overlays: ui.CheckboxGroup = .{ .name = "Viewer overlays", .options = &.{} },
     markers: usize = 0,
+    settings: ui.Dialog = .{ .title = "Viewer settings" },
+    settings_trigger: ui.Button = .{ .label = "Edit settings" },
+    guides: ui.Toggle = .{ .label = "Show safe margins" },
+    done: ui.Button = .{ .label = "Done" },
     clip: ui.Combobox(4, 256) = ui.Combobox(4, 256).init("Source clip", &.{ .{ .label = "Wide shot" }, .{ .label = "Interview A" }, .{ .label = "Interview B" }, .{ .label = "Cutaway" } }) catch unreachable,
     marker: ui.Autocomplete(4, 256) = ui.Autocomplete(4, 256).init("Marker label", &.{ .{ .label = "Scene change" }, .{ .label = "Scene end" }, .{ .label = "Dialogue" }, .{ .label = "Music cue" } }, "") catch unreachable,
     browsing_suggestions: bool = false,
@@ -175,9 +179,33 @@ const App = struct {
     fn suggestions(a: *App) *ui.Combobox(4, 256) {
         return if (kinds[a.page] == .autocomplete) &a.marker.control else &a.clip;
     }
+    fn viewport(a: *const App) Rect {
+        return .{ .x = 0, .y = 0, .w = a.width, .h = a.height };
+    }
+    fn settingsBounds(a: *const App) Rect {
+        return a.settings.bounds(a.viewport(), 352, 166);
+    }
+    fn dialogControl(a: *const App, i: usize) Rect {
+        const r = a.settingsBounds();
+        return if (i == 0) .{ .x = r.x + 22, .y = r.y + 54, .w = 168, .h = 36 } else .{ .x = r.x + r.w - 106, .y = r.y + r.h - 58, .w = 84, .h = 36 };
+    }
+    fn closeSettings(a: *App) void {
+        a.settings.close();
+        a.focus = .specimen;
+    }
+    fn dialogAction(a: *App, i: usize) void {
+        a.settings.focus = i;
+        if (i == 0) a.guides.activate() else a.closeSettings();
+    }
     fn pointer(a: *App, x: i32, y: i32) bool {
         a.pointer_x = x;
         a.pointer_y = y;
+        if (a.settings.opened) {
+            a.hovered = for (0..2) |i| {
+                if (a.dialogControl(i).contains(x, y)) break i;
+            } else null;
+            return a.hovered != null;
+        }
         a.hovered = switch (kinds[a.page]) {
             .autocomplete, .combobox => if (a.specimen().contains(x, y)) 0 else if (a.suggestions().view().hit(a.suggestions().popup(a.specimen(), a.height - 8), x, y) != null) 1 else null,
             .select => if (a.specimen().contains(x, y)) 0 else if (a.preview_scale.hit(a.preview_scale.popup(a.specimen(), a.height - 8), x, y) != null) 1 else null,
@@ -297,7 +325,7 @@ const App = struct {
             .checkbox => 24,
             .progress => 128,
             .badge => 76,
-            .button, .toggle => 118,
+            .button, .toggle, .dialog => 118,
             .toggle_group => 212,
             .form, .fieldset, .field, .input_group, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
         };
@@ -307,7 +335,7 @@ const App = struct {
             .switch_control, .checkbox => 24,
             .progress => 8,
             .badge => 28,
-            .segmented_control, .button, .toggle, .toggle_group => 38,
+            .segmented_control, .button, .toggle, .toggle_group, .dialog => 38,
             .form, .fieldset, .field, .input_group, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
         };
         return .{ .x = @min(a.width - 48, 824) - w, .y = 224 - @divTrunc(h, 2), .w = w, .h = h };
@@ -368,6 +396,7 @@ const App = struct {
             .badge => "Review status",
             .segmented_control => "View",
             .button => if (a.markers == 0) "Markers" else "Marker added",
+            .dialog => "Viewer preferences",
             .toggle => "Text style",
             .toggle_group => "Alignment",
             .radio_group => a.quality.name,
@@ -390,6 +419,7 @@ const App = struct {
             .progress => (ui.Progress{ .fraction = 0.62 }).draw(c, a.specimen(), theme),
             .badge => (ui.Badge{ .label = "In review" }).draw(c, a.specimen(), theme),
             .button => a.button.draw(c, a.specimen(), interactive_theme, a.focus == .specimen),
+            .dialog => a.settings_trigger.draw(c, a.specimen(), theme, a.focus == .specimen and a.keyboard_focus and !a.settings.opened),
             .toggle => a.bold.draw(c, a.specimen(), interactive_theme, a.focus == .specimen),
             .toggle_group => a.alignment.draw(c, a.specimen(), interactive_theme, a.focus == .specimen),
             .radio_group => a.quality.drawHovered(c, a.specimen(), theme, a.focus == .specimen, &a.hover),
@@ -490,9 +520,29 @@ const App = struct {
             popup_canvas.opacity = a.suggestions().picker.reveal.value;
             a.suggestions().drawPopup(popup_canvas, a.suggestions().popup(a.specimen(), a.height - 8), theme);
         }
+        if (kinds[a.page] == .dialog and a.settings.reveal.value > 0) {
+            a.settings.drawSurface(c, a.viewport(), a.settingsBounds(), theme);
+            var modal = c;
+            modal.opacity *= a.settings.reveal.value;
+            var tint = theme;
+            tint.raised = ui.blend(theme.raised, theme.ink, a.hover[0] * 0.12);
+            a.guides.draw(modal, a.dialogControl(0), tint, a.settings.opened and a.keyboard_focus and a.settings.focus == 0);
+            tint = theme;
+            tint.accent = ui.blend(theme.accent, theme.on_accent, a.hover[1] * 0.09);
+            a.done.draw(modal, a.dialogControl(1), tint, a.settings.opened and a.keyboard_focus and a.settings.focus == 1);
+        }
     }
 
     fn click(a: *App, x: i32, y: i32) void {
+        if (a.settings.opened) {
+            a.keyboard_focus = false;
+            for (0..2) |i| if (a.dialogControl(i).contains(x, y)) {
+                a.dialogAction(i);
+                return;
+            };
+            if (!a.settingsBounds().contains(x, y)) a.closeSettings();
+            return;
+        }
         if (a.suggestionPage() and a.suggestions().picker.opened) {
             const p = a.suggestions().popup(a.specimen(), a.height - 8);
             if (p.contains(x, y)) {
@@ -575,6 +625,7 @@ const App = struct {
                 .checkbox => a.checkbox.activate(),
                 .form, .fieldset, .field => {},
                 .select => a.preview_scale.open(),
+                .dialog => a.settings.open(0),
                 .autocomplete, .combobox => {
                     a.suggestions().open();
                     a.browsing_suggestions = false;
@@ -603,6 +654,16 @@ const App = struct {
     }
 
     fn key(a: *App, code: s.SDL_Keycode, shift: bool) void {
+        if (a.settings.opened) {
+            a.keyboard_focus = true;
+            switch (code) {
+                s.SDLK_ESCAPE => a.closeSettings(),
+                s.SDLK_TAB => a.settings.traverse(shift, 2),
+                s.SDLK_SPACE, s.SDLK_RETURN => a.dialogAction(a.settings.focus),
+                else => {},
+            }
+            return;
+        }
         if (a.suggestionPage() and a.focus == .specimen) {
             a.keyboard_focus = true;
             switch (code) {
@@ -860,6 +921,7 @@ const App = struct {
                 .switch_control => if (activate) a.toggle.activate(),
                 .checkbox => if (activate) a.checkbox.activate(),
                 .button => if (activate) a.button.begin(),
+                .dialog => if (activate) a.settings.open(0),
                 .toggle => if (activate) a.bold.activate(),
                 .toggle_group => if (activate) a.alignment.activate(a.alignment.cursor) else a.alignment.move(!back),
                 .radio_group => {
@@ -902,6 +964,8 @@ const ExplorerAccess = struct {
     form_fields: [2][3]*access.Node = undefined,
     form_button: *access.Node = undefined,
     form_result: ?*access.Node = null,
+    modal: ?*access.Node = null,
+    modal_controls: [2]*access.Node = undefined,
     select_list: ?*access.Node = null,
     suggestions_revision: usize = 0,
     panels: [2]?*access.Node = .{ null, null },
@@ -926,13 +990,27 @@ const ExplorerAccess = struct {
         return a;
     }
     fn sync(a: *ExplorerAccess, app: *App, window_focused: bool) void {
-        const focused = window_focused and app.focus == .specimen;
-        for (kinds, 0..) |kind, i| access.update(a.pages[i], control(kind.title(), window_focused and app.focus == .catalog and i == app.page, i == app.page));
-        for (app.appearance.labels, 0..) |label, i| access.update(a.theme[i], control(label, window_focused and app.focus == .appearance and i == app.appearance.selected, i == app.appearance.selected));
+        const covered = app.settings.opened;
+        const focused = !covered and window_focused and app.focus == .specimen;
+        for (kinds, 0..) |kind, i| {
+            var n = control(kind.title(), window_focused and !covered and app.focus == .catalog and i == app.page, i == app.page);
+            n.disabled = covered;
+            access.update(a.pages[i], n);
+        }
+        for (app.appearance.labels, 0..) |label, i| {
+            var n = control(label, window_focused and !covered and app.focus == .appearance and i == app.appearance.selected, i == app.appearance.selected);
+            n.disabled = covered;
+            access.update(a.theme[i], n);
+        }
         const info: ui.AccessibleNode = switch (kinds[app.page]) {
             .select => app.preview_scale.node(focused),
             .autocomplete, .combobox => .{ .name = app.suggestions().picker.name, .role = .combobox, .expanded = app.suggestions().picker.opened, .focused = focused and !app.browsing_suggestions, .disabled = false },
             .button => app.button.node(focused),
+            .dialog => blk: {
+                var n = app.settings_trigger.node(focused);
+                n.disabled = covered;
+                break :blk n;
+            },
             .fieldset => app.credits.node(),
             .form => app.preset.node(),
             .toggle => app.bold.node(focused),
@@ -977,6 +1055,17 @@ const ExplorerAccess = struct {
             a.specimen = access.add(a.tree.window, info, control_id);
         }
         access.update(a.specimen.?, info);
+        if (covered) {
+            const fresh = a.modal == null;
+            if (fresh) a.modal = access.add(a.tree.window, app.settings.node(), 0);
+            const nodes = [_]ui.AccessibleNode{ app.guides.node(window_focused and app.settings.focus == 0), app.done.node(window_focused and app.settings.focus == 1) };
+            for (nodes, 0..) |n, i| {
+                if (fresh) a.modal_controls[i] = access.add(a.modal.?, n, @intCast(300 + i)) else access.update(a.modal_controls[i], n);
+            }
+        } else if (a.modal) |old| {
+            access.remove(a.tree.window, old);
+            a.modal = null;
+        }
         if (kinds[app.page] == .select or app.suggestionPage()) {
             const editable = app.suggestionPage();
             const picker = if (editable) app.suggestions().view() else app.preview_scale;
@@ -1113,7 +1202,10 @@ const ExplorerAccess = struct {
     }
     fn activate(ptr: *anyopaque, id: c_uint) callconv(.c) bool {
         const app: *App = @ptrCast(@alignCast(ptr));
-        if (id >= 1 and id <= kinds.len) {
+        if (app.settings.opened) {
+            if (id < 300 or id > 301) return false;
+            app.dialogAction(id - 300);
+        } else if (id >= 1 and id <= kinds.len) {
             app.suggestions().cancel();
             app.browsing_suggestions = false;
             app.preview_scale.cancel();
@@ -1211,6 +1303,10 @@ pub fn main(init: std.process.Init) !void {
             }
         } else return error.UnknownComponent;
         if (args.len >= 9 and app.disclosurePage() and std.mem.eql(u8, args[8], "open")) app.disclosureActivate(0, false);
+        if (args.len >= 9 and kinds[app.page] == .dialog and std.mem.eql(u8, args[8], "open")) {
+            app.focus = .specimen;
+            app.settings.open(0);
+        }
         if (args.len >= 9 and kinds[app.page] == .select and std.mem.eql(u8, args[8], "open")) {
             app.focus = .specimen;
             app.preview_scale.open();
@@ -1310,6 +1406,12 @@ pub fn main(init: std.process.Init) !void {
         const now = s.SDL_GetTicks();
         const before = app.hover;
         var animating = app.animate(now - previous);
+        if (kinds[app.page] == .dialog) {
+            const old = app.settings.reveal.value;
+            const moving = app.settings.advance(now - previous, app.reduced_motion or capture);
+            dirty = dirty or old != app.settings.reveal.value;
+            animating = animating or moving;
+        }
         if (kinds[app.page] == .select or app.suggestionPage()) {
             const picker = if (app.suggestionPage()) &app.suggestions().picker else &app.preview_scale;
             const old = picker.reveal.value;
@@ -1384,7 +1486,7 @@ pub fn main(init: std.process.Init) !void {
             else => false,
         };
         switch (event.type) {
-            s.SDL_EVENT_MOUSE_WHEEL => if (app.pointer_x >= 0 and app.pointer_x < 212 and event.wheel.y != 0) {
+            s.SDL_EVENT_MOUSE_WHEEL => if (!app.settings.opened and app.pointer_x >= 0 and app.pointer_x < 212 and event.wheel.y != 0) {
                 const old = app.first_row;
                 app.first_row = if (event.wheel.y > 0) old -| 1 else @min(old + 1, kinds.len - app.capacity());
                 dirty = dirty or old != app.first_row;
