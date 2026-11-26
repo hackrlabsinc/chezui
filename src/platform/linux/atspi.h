@@ -19,7 +19,10 @@ enum ChezRole {
   CHEZ_LABEL,
   CHEZ_ENTRY,
   CHEZ_SPIN_BUTTON,
-  CHEZ_FORM
+  CHEZ_FORM,
+  CHEZ_SELECT,
+  CHEZ_LIST_BOX,
+  CHEZ_OPTION
 };
 
 ChezAccessible *chez_node(ChezAccessible *parent, enum ChezRole role,
@@ -27,6 +30,7 @@ ChezAccessible *chez_node(ChezAccessible *parent, enum ChezRole role,
 void chez_remove(ChezAccessible *parent, ChezAccessible *child);
 void chez_state(ChezAccessible *node, bool enabled, bool focused, bool pressed);
 void chez_expanded(ChezAccessible *node, bool expanded);
+void chez_description(ChezAccessible *node, const char *text);
 void chez_validation(ChezAccessible *node, bool required, bool invalid);
 void chez_field_description(ChezAccessible *entry, ChezAccessible *description,
                             const char *message, bool link);

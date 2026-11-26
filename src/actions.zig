@@ -3,7 +3,7 @@ const ui = @import("root.zig");
 
 pub const AccessibleNode = struct {
     name: [:0]const u8,
-    role: enum { button, toggle_button, group, radio, checkbox, slider, meter, tab_list, tab, tab_panel, label, entry, spin_button, form },
+    role: enum { button, toggle_button, group, radio, checkbox, slider, meter, tab_list, tab, tab_panel, label, entry, spin_button, form, select, list_box, option },
     selected: ?bool = null,
     range: ?ui.Range = null,
     increment: f64 = 0,

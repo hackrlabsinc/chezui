@@ -28,7 +28,8 @@ static bool actionable(AtkObject *obj) {
   AtkRole role = atk_object_get_role(obj);
   return role == ATK_ROLE_PUSH_BUTTON || role == ATK_ROLE_TOGGLE_BUTTON ||
          role == ATK_ROLE_RADIO_BUTTON || role == ATK_ROLE_CHECK_BOX ||
-         role == ATK_ROLE_PAGE_TAB;
+         role == ATK_ROLE_PAGE_TAB || role == ATK_ROLE_COMBO_BOX ||
+         role == ATK_ROLE_LIST_ITEM;
 }
 typedef struct {
   ChezAccessible base;
@@ -229,12 +230,15 @@ static AtkStateSet *states(AtkObject *obj) {
     atk_state_set_add_state(set, ATK_STATE_EXPANDABLE);
   if (node->expanded)
     atk_state_set_add_state(set, ATK_STATE_EXPANDED);
-  if (atk_object_get_role(obj) == ATK_ROLE_PAGE_TAB)
+  if (atk_object_get_role(obj) == ATK_ROLE_PAGE_TAB ||
+      atk_object_get_role(obj) == ATK_ROLE_LIST_ITEM)
     atk_state_set_add_state(set, ATK_STATE_SELECTABLE);
   if (node->selected)
     atk_state_set_add_state(set, ATK_STATE_SELECTED);
   if (actionable(obj) && atk_object_get_role(obj) != ATK_ROLE_PUSH_BUTTON &&
-      atk_object_get_role(obj) != ATK_ROLE_PAGE_TAB)
+      atk_object_get_role(obj) != ATK_ROLE_PAGE_TAB &&
+      atk_object_get_role(obj) != ATK_ROLE_COMBO_BOX &&
+      atk_object_get_role(obj) != ATK_ROLE_LIST_ITEM)
     atk_state_set_add_state(set, ATK_STATE_CHECKABLE);
   if (node->pressed)
     atk_state_set_add_state(set, ATK_STATE_CHECKED);
@@ -263,7 +267,8 @@ ChezAccessible *chez_node(ChezAccessible *parent, enum ChezRole role,
       ATK_ROLE_CHECK_BOX,     ATK_ROLE_SLIDER,        ATK_ROLE_LEVEL_BAR,
       ATK_ROLE_PAGE_TAB_LIST, ATK_ROLE_PAGE_TAB,      ATK_ROLE_PANEL,
       ATK_ROLE_LABEL,         ATK_ROLE_ENTRY,         ATK_ROLE_SPIN_BUTTON,
-      ATK_ROLE_FORM};
+      ATK_ROLE_FORM,          ATK_ROLE_COMBO_BOX,     ATK_ROLE_LIST_BOX,
+      ATK_ROLE_LIST_ITEM};
   ChezAccessible *node = g_object_new(
       role == CHEZ_SLIDER || role == CHEZ_METER || role == CHEZ_SPIN_BUTTON
           ? chez_range_get_type()
@@ -327,6 +332,10 @@ void chez_expanded(ChezAccessible *node, bool expanded) {
   }
 }
 static AtkObject *get_root(void) { return ATK_OBJECT(application); }
+void chez_description(ChezAccessible *node, const char *text) {
+  if (g_strcmp0(atk_object_get_description(ATK_OBJECT(node)), text) != 0)
+    atk_object_set_description(ATK_OBJECT(node), text);
+}
 void chez_validation(ChezAccessible *node, bool required, bool invalid) {
   if (node->required != required) {
     node->required = required;

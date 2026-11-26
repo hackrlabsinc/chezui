@@ -37,7 +37,7 @@
 - [x] [Progress](https://coss.com/ui/docs/components/progress.md): A visual indicator showing the completion status of a task.
 - [x] [Radio Group](https://coss.com/ui/docs/components/radio-group.md): A set of mutually exclusive options presented as radio buttons.
 - [ ] [Scroll Area](https://coss.com/ui/docs/components/scroll-area.md): A container with custom scrollbars for overflow content.
-- [ ] [Select](https://coss.com/ui/docs/components/select.md): A common form component for choosing a predefined value in a dropdown menu.
+- [x] [Select](https://coss.com/ui/docs/components/select.md): A common form component for choosing a predefined value in a dropdown menu.
 - [ ] [Separator](https://coss.com/ui/docs/components/separator.md): A visual divider for separating content sections.
 - [ ] [Sheet](https://coss.com/ui/docs/components/sheet.md): A flyout that opens from the side of the screen, based on the dialog component.
 - [ ] [Sidebar](https://coss.com/ui/docs/components/sidebar.md): A collapsible side panel for navigation and secondary content.

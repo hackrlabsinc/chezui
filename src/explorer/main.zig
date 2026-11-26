@@ -119,6 +119,7 @@ const App = struct {
     quality: ui.RadioGroup = .{ .name = "Playback quality", .options = &.{} },
     overlays: ui.CheckboxGroup = .{ .name = "Viewer overlays", .options = &.{} },
     markers: usize = 0,
+    preview_scale: ui.Select = ui.Select.init("Preview resolution", &.{ .{ .label = "Full" }, .{ .label = "Proxy", .disabled = true }, .{ .label = "Half" }, .{ .label = "Quarter" } }) catch unreachable,
     preset: ui.Form(256, 2) = .{
         .name = "Create preset",
         .fieldset = .{ .legend = .{ .text = "Export preset" }, .fields = .{ .{ .label = .{ .text = "Preset name" }, .required = true, .missing = "Name this preset." }, .{ .label = .{ .text = "File format" }, .required = true, .missing = "Enter a file format." } } },
@@ -169,6 +170,7 @@ const App = struct {
         a.pointer_x = x;
         a.pointer_y = y;
         a.hovered = switch (kinds[a.page]) {
+            .select => if (a.specimen().contains(x, y)) 0 else if (a.preview_scale.hit(a.preview_scale.popup(a.specimen(), a.height - 8), x, y) != null) 1 else null,
             .fieldset => a.credits.hit(a.specimen(), x, y),
             .form => if (a.preset.buttonRect(a.specimen()).contains(x, y)) 2 else a.preset.fieldset.hit(a.specimen(), x, y),
             .input_group => if (a.filter.actionRect(a.specimen()).contains(x, y)) 0 else null,
@@ -278,6 +280,7 @@ const App = struct {
         if (a.rangePage()) return .{ .x = 260, .y = 246, .w = @min(564, a.width - 308), .h = if (kinds[a.page] == .slider) 36 else 10 };
         if (a.choicePage()) return .{ .x = 252, .y = 232, .w = @min(576, a.width - 288), .h = 132 };
         const w: i32 = switch (kinds[a.page]) {
+            .select => 172,
             .segmented_control => 240,
             .switch_control => 46,
             .checkbox => 24,
@@ -288,6 +291,7 @@ const App = struct {
             .form, .fieldset, .field, .input_group, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
         };
         const h: i32 = switch (kinds[a.page]) {
+            .select => 40,
             .switch_control, .checkbox => 24,
             .progress => 8,
             .badge => 28,
@@ -345,6 +349,7 @@ const App = struct {
         if (!a.textPage() and !a.disclosurePage() and kinds[a.page] != .tabs and kinds[a.page] != .fieldset and kinds[a.page] != .form) c.text(260, 214, switch (kinds[a.page]) {
             .form, .fieldset, .field, .input_group, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible => unreachable,
             .switch_control => "Show guides",
+            .select => a.preview_scale.name,
             .checkbox => "Snap to grid",
             .progress => "Exporting",
             .badge => "Review status",
@@ -379,6 +384,7 @@ const App = struct {
             .slider => a.opacity.draw(c, a.specimen(), interactive_theme, a.focus == .specimen),
             .meter => a.storage.draw(c, a.specimen(), theme),
             .field => a.export_name.draw(c, a.labelRect(), a.specimen(), theme, a.focus == .specimen, a.keyboard_focus),
+            .select => a.preview_scale.draw(c, a.specimen(), theme, a.focus == .specimen and a.keyboard_focus, a.hover[0]),
             .fieldset => a.credits.draw(c, a.specimen(), theme, a.focus == .specimen, a.keyboard_focus),
             .form => {
                 a.preset.draw(c, a.specimen(), theme, a.focus == .specimen, a.keyboard_focus);
@@ -452,9 +458,24 @@ const App = struct {
             }
         }
         c.text(240, a.height - 38, if (kinds[a.page] == .number_field) "↑ ↓   Step by 2       Enter   Apply       Esc   Revert" else if (kinds[a.page] == .textarea) "Enter   New line       ↑ ↓   Move caret       Tab   Leave field" else "Tab   Focus       ↑ ↓   Browse       Space   Activate", theme.muted);
+        if (kinds[a.page] == .select) {
+            var popup_canvas = c;
+            popup_canvas.opacity = a.preview_scale.reveal.value;
+            a.preview_scale.drawPopup(popup_canvas, a.preview_scale.popup(a.specimen(), a.height - 8), theme);
+        }
     }
 
     fn click(a: *App, x: i32, y: i32) void {
+        if (kinds[a.page] == .select and a.preview_scale.opened) {
+            const popup = a.preview_scale.popup(a.specimen(), a.height - 8);
+            if (popup.contains(x, y)) {
+                if (a.preview_scale.hit(popup, x, y)) |i| _ = a.preview_scale.commit(i);
+                a.keyboard_focus = false;
+                return;
+            }
+            a.preview_scale.cancel();
+            if (a.specimen().contains(x, y)) return;
+        }
         if (kinds[a.page] == .form) {
             a.keyboard_focus = false;
             if (a.preset.buttonRect(a.specimen()).contains(x, y)) {
@@ -512,6 +533,7 @@ const App = struct {
                 .switch_control => a.toggle.activate(),
                 .checkbox => a.checkbox.activate(),
                 .form, .fieldset, .field => {},
+                .select => a.preview_scale.open(),
                 .input_group => if (a.filter.actionRect(a.specimen()).contains(x, y)) {
                     if (a.filter.action.release()) a.clearFilter();
                 } else {
@@ -536,6 +558,25 @@ const App = struct {
     }
 
     fn key(a: *App, code: s.SDL_Keycode, shift: bool) void {
+        if (kinds[a.page] == .select and a.focus == .specimen) {
+            a.keyboard_focus = true;
+            if (a.preview_scale.opened) {
+                switch (code) {
+                    s.SDLK_ESCAPE, s.SDLK_TAB => a.preview_scale.cancel(),
+                    s.SDLK_DOWN, s.SDLK_UP => a.preview_scale.move(code == s.SDLK_DOWN),
+                    s.SDLK_HOME, s.SDLK_END => a.preview_scale.edge(code == s.SDLK_END),
+                    s.SDLK_SPACE, s.SDLK_RETURN => _ = a.preview_scale.commit(a.preview_scale.active),
+                    else => {},
+                }
+                if (code != s.SDLK_TAB) return;
+            } else switch (code) {
+                s.SDLK_SPACE, s.SDLK_RETURN, s.SDLK_DOWN, s.SDLK_UP => {
+                    a.preview_scale.open();
+                    return;
+                },
+                else => {},
+            }
+        }
         if (kinds[a.page] == .form and a.focus == .specimen) {
             a.keyboard_focus = true;
             if (code == s.SDLK_TAB) {
@@ -738,7 +779,7 @@ const App = struct {
                 .checkbox_group => {
                     if (activate) _ = a.overlays.activate(a.overlays.cursor) else _ = a.overlays.move(!back, true);
                 },
-                .form, .fieldset, .field, .input_group, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .progress, .badge, .slider, .meter => {},
+                .select, .form, .fieldset, .field, .input_group, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .progress, .badge, .slider, .meter => {},
             },
         }
     }
@@ -772,6 +813,7 @@ const ExplorerAccess = struct {
     form_fields: [2][3]*access.Node = undefined,
     form_button: *access.Node = undefined,
     form_result: ?*access.Node = null,
+    select_list: ?*access.Node = null,
     panels: [2]?*access.Node = .{ null, null },
     tab_panel: ?*access.Node = null,
     tab_index: usize = 0,
@@ -798,6 +840,7 @@ const ExplorerAccess = struct {
         for (kinds, 0..) |kind, i| access.update(a.pages[i], control(kind.title(), window_focused and app.focus == .catalog and i == app.page, i == app.page));
         for (app.appearance.labels, 0..) |label, i| access.update(a.theme[i], control(label, window_focused and app.focus == .appearance and i == app.appearance.selected, i == app.appearance.selected));
         const info: ui.AccessibleNode = switch (kinds[app.page]) {
+            .select => app.preview_scale.node(focused),
             .button => app.button.node(focused),
             .fieldset => app.credits.node(),
             .form => app.preset.node(),
@@ -821,6 +864,7 @@ const ExplorerAccess = struct {
             }
         }
         if (changed) {
+            a.select_list = null;
             if (a.page != null and kinds[a.page.?] == .form) {
                 for (a.form_fields) |nodes| {
                     access.chez_field_description(nodes[1], nodes[2], "", false);
@@ -842,6 +886,20 @@ const ExplorerAccess = struct {
             a.specimen = access.add(a.tree.window, info, control_id);
         }
         access.update(a.specimen.?, info);
+        if (kinds[app.page] == .select) {
+            access.chez_description(a.specimen.?, app.preview_scale.options[app.preview_scale.selected].label.ptr);
+            if (app.preview_scale.opened) {
+                const fresh = a.select_list == null;
+                if (fresh) a.select_list = access.add(a.specimen.?, .{ .name = "Resolution options", .role = .list_box, .disabled = false, .focused = false }, 0);
+                for (app.preview_scale.options, 0..) |_, i| {
+                    const option = app.preview_scale.optionNode(i, focused);
+                    if (fresh) a.children[i] = access.add(a.select_list.?, option, @intCast(control_id + 1 + i)) else access.update(a.children[i], option);
+                }
+            } else if (a.select_list) |list| {
+                access.remove(a.specimen.?, list);
+                a.select_list = null;
+            }
+        }
         if (kinds[app.page] == .form) {
             if (changed) a.children[0] = access.add(a.specimen.?, app.preset.fieldset.node(), 0);
             for (&app.preset.fieldset.fields, 0..) |*field, i| {
@@ -954,6 +1012,7 @@ const ExplorerAccess = struct {
     fn activate(ptr: *anyopaque, id: c_uint) callconv(.c) bool {
         const app: *App = @ptrCast(@alignCast(ptr));
         if (id >= 1 and id <= kinds.len) {
+            app.preview_scale.cancel();
             if (kinds[app.page] == .field and app.focus == .specimen) _ = app.export_name.validate();
             if (kinds[app.page] == .number_field) app.frames.commit();
             app.page = id - 1;
@@ -961,9 +1020,15 @@ const ExplorerAccess = struct {
             app.focus = .catalog;
             app.button.down = false;
         } else if (id >= theme_id and id < theme_id + 2) {
+            app.preview_scale.cancel();
             if (kinds[app.page] == .field and app.focus == .specimen) _ = app.export_name.validate();
             app.appearance.selected = id - theme_id;
             app.focus = .appearance;
+        } else if (kinds[app.page] == .select and id >= control_id) {
+            app.focus = .specimen;
+            if (id == control_id) {
+                if (app.preview_scale.opened) app.preview_scale.cancel() else app.preview_scale.open();
+            } else if (!app.preview_scale.commit(id - control_id - 1)) return false;
         } else if (kinds[app.page] == .form and id == control_id + 1) {
             app.submitPreset();
         } else if (kinds[app.page] == .input_group and id == control_id + 2) {
@@ -1034,6 +1099,11 @@ pub fn main(init: std.process.Init) !void {
             }
         } else return error.UnknownComponent;
         if (args.len >= 9 and app.disclosurePage() and std.mem.eql(u8, args[8], "open")) app.disclosureActivate(0, false);
+        if (args.len >= 9 and kinds[app.page] == .select and std.mem.eql(u8, args[8], "open")) {
+            app.focus = .specimen;
+            app.preview_scale.open();
+            app.preview_scale.move(true);
+        }
         if (args.len >= 9 and kinds[app.page] == .field and std.mem.eql(u8, args[8], "invalid")) {
             _ = app.export_name.validate();
             app.focus = .specimen;
@@ -1122,6 +1192,12 @@ pub fn main(init: std.process.Init) !void {
         const now = s.SDL_GetTicks();
         const before = app.hover;
         var animating = app.animate(now - previous);
+        if (kinds[app.page] == .select) {
+            const old = app.preview_scale.reveal.value;
+            const moving = app.preview_scale.reveal.advance(if (app.preview_scale.opened) 1 else 0, now - previous, 120, app.reduced_motion or capture);
+            animating = animating or moving;
+            dirty = dirty or old != app.preview_scale.reveal.value;
+        }
         if (kinds[app.page] == .checkbox) {
             const old = app.checkbox.stroke.value;
             const moving = app.checkbox.advance(now - previous, app.reduced_motion or capture);
@@ -1196,6 +1272,10 @@ pub fn main(init: std.process.Init) !void {
             },
             s.SDL_EVENT_MOUSE_MOTION => if (s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
                 _ = app.pointer(@intFromFloat(@floor(event.motion.x)), @intFromFloat(@floor(event.motion.y)));
+                if (kinds[app.page] == .select) if (app.preview_scale.hit(app.preview_scale.popup(app.specimen(), app.height - 8), app.pointer_x, app.pointer_y)) |i| {
+                    dirty = dirty or i != app.preview_scale.active;
+                    app.preview_scale.active = i;
+                };
                 if (kinds[app.page] == .slider) {
                     const old = app.opacity.range.value;
                     app.opacity.drag(app.specimen(), app.pointer_x);
@@ -1226,6 +1306,7 @@ pub fn main(init: std.process.Init) !void {
             } else if (!event.key.repeat or ((app.textPage() or kinds[app.page] == .slider) and app.focus == .specimen and event.key.key != s.SDLK_TAB)) app.key(event.key.key, event.key.mod & s.SDL_KMOD_SHIFT != 0),
             s.SDL_EVENT_KEY_UP => app.keyUp(event.key.key),
             s.SDL_EVENT_WINDOW_FOCUS_LOST => {
+                app.preview_scale.cancel();
                 app.preset.button.down = false;
                 if (kinds[app.page] == .field and app.focus == .specimen) _ = app.export_name.validate();
                 app.filter.action.down = false;
