@@ -82,6 +82,10 @@ pub const Component = enum {
     dialog,
     alert_dialog,
     sheet,
+    kbd,
+    avatar,
+    separator,
+    alert,
 
     pub fn title(kind: Component) [:0]const u8 {
         return switch (kind) {
@@ -111,6 +115,10 @@ pub const Component = enum {
             .dialog => "Dialog",
             .alert_dialog => "Alert dialog",
             .sheet => "Sheet",
+            .kbd => "Kbd",
+            .avatar => "Avatar",
+            .separator => "Separator",
+            .alert => "Alert",
             .checkbox => "Checkbox",
             .progress => "Progress",
             .badge => "Badge",
@@ -278,3 +286,8 @@ test "segment boundaries follow rendered widths and ignore outside clicks" {
     control.move(false);
     try std.testing.expectEqual(2, control.selected);
 }
+
+pub const Kbd = @import("display.zig").Kbd;
+pub const Avatar = @import("display.zig").Avatar;
+pub const Separator = @import("display.zig").Separator;
+pub const Alert = @import("display.zig").Alert;

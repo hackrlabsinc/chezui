@@ -272,7 +272,8 @@ ChezAccessible *chez_node(ChezAccessible *parent, enum ChezRole role,
       ATK_ROLE_LABEL,         ATK_ROLE_ENTRY,         ATK_ROLE_SPIN_BUTTON,
       ATK_ROLE_FORM,          ATK_ROLE_COMBO_BOX,     ATK_ROLE_LIST_BOX,
       ATK_ROLE_LIST_ITEM,     ATK_ROLE_COMBO_BOX,     ATK_ROLE_DIALOG,
-      ATK_ROLE_ALERT};
+      ATK_ROLE_ALERT,         ATK_ROLE_IMAGE,         ATK_ROLE_SEPARATOR,
+      ATK_ROLE_NOTIFICATION};
   ChezAccessible *node = g_object_new(
       role == CHEZ_SLIDER || role == CHEZ_METER || role == CHEZ_SPIN_BUTTON
           ? chez_range_get_type()

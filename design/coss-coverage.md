@@ -1,8 +1,8 @@
 - [x] [Accordion](https://coss.com/ui/docs/components/accordion.md): A set of collapsible panels with headings.
-- [ ] [Alert](https://coss.com/ui/docs/components/alert.md): A callout for displaying important information.
+- [x] [Alert](https://coss.com/ui/docs/components/alert.md): A callout for displaying important information.
 - [x] [Alert Dialog](https://coss.com/ui/docs/components/alert-dialog.md): A modal dialog that interrupts the user workflow for critical confirmations.
 - [x] [Autocomplete](https://coss.com/ui/docs/components/autocomplete.md): An input that suggests options as you type.
-- [ ] [Avatar](https://coss.com/ui/docs/components/avatar.md): A visual representation of a user or entity.
+- [x] [Avatar](https://coss.com/ui/docs/components/avatar.md): A visual representation of a user or entity.
 - [x] [Badge](https://coss.com/ui/docs/components/badge.md): A small status indicator or label component.
 - [ ] [Breadcrumb](https://coss.com/ui/docs/components/breadcrumb.md): Displays the path to the current resource using a hierarchy of links.
 - [x] [Button](https://coss.com/ui/docs/components/button.md): A button or a component that looks like a button.
@@ -25,7 +25,7 @@
 - [ ] [Group](https://coss.com/ui/docs/components/group.md): A container component for grouping related content with consistent styling.
 - [x] [Input](https://coss.com/ui/docs/components/input.md): A native input element.
 - [x] [Input Group](https://coss.com/ui/docs/components/input-group.md): A flexible component for grouping inputs with addons, buttons, and other elements.
-- [ ] [Kbd](https://coss.com/ui/docs/components/kbd.md): A component for displaying keyboard keys and shortcuts.
+- [x] [Kbd](https://coss.com/ui/docs/components/kbd.md): A component for displaying keyboard keys and shortcuts.
 - [x] [Label](https://coss.com/ui/docs/components/label.md): Renders an accessible label associated with controls.
 - [ ] [Menu](https://coss.com/ui/docs/components/menu.md): A list of actions or options revealed on demand.
 - [x] [Meter](https://coss.com/ui/docs/components/meter.md): A visual representation of a value within a known range.
@@ -38,7 +38,7 @@
 - [x] [Radio Group](https://coss.com/ui/docs/components/radio-group.md): A set of mutually exclusive options presented as radio buttons.
 - [ ] [Scroll Area](https://coss.com/ui/docs/components/scroll-area.md): A container with custom scrollbars for overflow content.
 - [x] [Select](https://coss.com/ui/docs/components/select.md): A common form component for choosing a predefined value in a dropdown menu.
-- [ ] [Separator](https://coss.com/ui/docs/components/separator.md): A visual divider for separating content sections.
+- [x] [Separator](https://coss.com/ui/docs/components/separator.md): A visual divider for separating content sections.
 - [x] [Sheet](https://coss.com/ui/docs/components/sheet.md): A flyout that opens from the side of the screen, based on the dialog component.
 - [ ] [Sidebar](https://coss.com/ui/docs/components/sidebar.md): A collapsible side panel for navigation and secondary content.
 - [ ] [Skeleton](https://coss.com/ui/docs/components/skeleton.md): A placeholder for loading content.

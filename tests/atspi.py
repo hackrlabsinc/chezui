@@ -466,3 +466,17 @@ wait(lambda: state(done, spi.STATE_FOCUSED), "sheet wraps backwards")
 subprocess.run(["xdotool", "key", "Escape"], check=True)
 wait(lambda: find(window, "Viewer inspector") is None and state(trigger, spi.STATE_FOCUSED), "sheet restores focus")
 print("Viewer inspector: modal sheet, initial focus and reverse wrap verified; Escape restores Open inspector focus")
+
+for page, name, role in [
+    ("Avatar", "Maya Chen", spi.ROLE_IMAGE),
+    ("Kbd", "Control plus K", spi.ROLE_LABEL),
+    ("Separator", "Audio track divider", spi.ROLE_SEPARATOR),
+    ("Alert", "Clip offline", spi.ROLE_NOTIFICATION),
+]:
+    item = specimen(page, name, role)
+    assert not state(item, spi.STATE_FOCUSABLE)
+    if page == "Alert":
+        assert item.description == "Locate the source file to resume playback."
+    subprocess.run(["xdotool", "key", "Tab"], check=True)
+    wait(lambda: any(state(child, spi.STATE_FOCUSED) for child in find(window, "Appearance")), "display item skipped by Tab")
+print("Avatar, Kbd, Separator, Alert: accessible names and roles verified, Tab skips all four")

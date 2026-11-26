@@ -119,6 +119,9 @@ const App = struct {
     quality: ui.RadioGroup = .{ .name = "Playback quality", .options = &.{} },
     overlays: ui.CheckboxGroup = .{ .name = "Viewer overlays", .options = &.{} },
     markers: usize = 0,
+    shortcut: ui.Kbd = .{ .keys = &.{ "Ctrl", "K" }, .spoken = "Control plus K" },
+    avatar: ui.Avatar = .{ .name = "Maya Chen", .initials = "MC" },
+    alert: ui.Alert = .{ .title = "Clip offline", .description = "Locate the source file to resume playback." },
     sheet: ui.Sheet = .{ .dialog = .{ .title = "Viewer inspector" } },
     sheet_trigger: ui.Button = .{ .label = "Open inspector" },
     settings: ui.Dialog = .{ .title = "Viewer settings" },
@@ -334,6 +337,7 @@ const App = struct {
     }
 
     fn specimen(a: App) Rect {
+        if (kinds[a.page] == .alert) return .{ .x = 256, .y = 200, .w = @min(576, a.width - 296), .h = 76 };
         if (kinds[a.page] == .form) return .{ .x = 260, .y = 206, .w = @min(564, a.width - 308), .h = a.preset.height() };
         if (kinds[a.page] == .fieldset) return .{ .x = 260, .y = 206, .w = @min(564, a.width - 308), .h = a.credits.height() };
         if (a.textPage()) return .{ .x = 260, .y = 233, .w = @min(564, a.width - 308), .h = if (kinds[a.page] == .textarea) 136 else 42 };
@@ -346,6 +350,10 @@ const App = struct {
         if (a.rangePage()) return .{ .x = 260, .y = 246, .w = @min(564, a.width - 308), .h = if (kinds[a.page] == .slider) 36 else 10 };
         if (a.choicePage()) return .{ .x = 252, .y = 232, .w = @min(576, a.width - 288), .h = 132 };
         const w: i32 = switch (kinds[a.page]) {
+            .kbd => 82,
+            .avatar => 36,
+            .separator => 140,
+            .alert => unreachable,
             .select => 172,
             .autocomplete, .combobox => 224,
             .segmented_control => 240,
@@ -358,6 +366,10 @@ const App = struct {
             .form, .fieldset, .field, .input_group, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
         };
         const h: i32 = switch (kinds[a.page]) {
+            .kbd => 30,
+            .avatar => 36,
+            .separator => 1,
+            .alert => unreachable,
             .select => 40,
             .autocomplete, .combobox => 42,
             .switch_control, .checkbox => 24,
@@ -411,10 +423,10 @@ const App = struct {
         c.text(240, 22, "Component explorer", theme.muted);
         c.typeAt(240, 85, kinds[a.page].title(), theme.ink, 32, false);
         c.text(240, 154, "Preview", theme.muted);
-        const surface = Rect{ .x = 240, .y = 184, .w = @min(608, a.width - 264), .h = if (kinds[a.page] == .form) a.preset.height() + 44 else if (kinds[a.page] == .fieldset) a.credits.height() + 44 else if (kinds[a.page] == .field) 148 else if (a.textPage()) a.specimen().h + 70 else if (kinds[a.page] == .tabs) 170 else if (a.disclosurePage()) a.disclosureHeight() + 44 else if (a.choicePage()) 192 else if (a.rangePage()) 128 else 80 };
+        const surface = Rect{ .x = 240, .y = 184, .w = @min(608, a.width - 264), .h = if (kinds[a.page] == .alert) 108 else if (kinds[a.page] == .form) a.preset.height() + 44 else if (kinds[a.page] == .fieldset) a.credits.height() + 44 else if (kinds[a.page] == .field) 148 else if (a.textPage()) a.specimen().h + 70 else if (kinds[a.page] == .tabs) 170 else if (a.disclosurePage()) a.disclosureHeight() + 44 else if (a.choicePage()) 192 else if (a.rangePage()) 128 else 80 };
         if (theme.relief) c.shadow(surface, 12, 4, 3, theme);
         c.rounded(surface, 12, theme.panel);
-        if (!a.textPage() and !a.disclosurePage() and kinds[a.page] != .tabs and kinds[a.page] != .fieldset and kinds[a.page] != .form) c.text(260, 214, switch (kinds[a.page]) {
+        if (kinds[a.page] != .alert and !a.textPage() and !a.disclosurePage() and kinds[a.page] != .tabs and kinds[a.page] != .fieldset and kinds[a.page] != .form) c.text(260, 214, switch (kinds[a.page]) {
             .form, .fieldset, .field, .input_group, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible => unreachable,
             .switch_control => "Show guides",
             .select => a.preview_scale.name,
@@ -425,6 +437,10 @@ const App = struct {
             .segmented_control => "View",
             .button => if (a.markers == 0) "Markers" else "Marker added",
             .sheet => "Viewer inspector",
+            .kbd => "Open command palette",
+            .avatar => "Maya Chen",
+            .separator => "Audio tracks",
+            .alert => unreachable,
             .dialog => "Viewer preferences",
             .alert_dialog => a.markerStatus(),
             .toggle => "Text style",
@@ -449,6 +465,10 @@ const App = struct {
             .progress => (ui.Progress{ .fraction = 0.62 }).draw(c, a.specimen(), theme),
             .badge => (ui.Badge{ .label = "In review" }).draw(c, a.specimen(), theme),
             .button => a.button.draw(c, a.specimen(), interactive_theme, a.focus == .specimen),
+            .kbd => a.shortcut.draw(c, a.specimen(), theme),
+            .avatar => a.avatar.draw(c, a.specimen(), theme),
+            .separator => (ui.Separator{}).draw(c, a.specimen(), theme),
+            .alert => a.alert.draw(c, a.specimen(), theme),
             .sheet => a.sheet_trigger.draw(c, a.specimen(), theme, a.focus == .specimen and a.keyboard_focus and !a.currentDialog().opened),
             .dialog => a.settings_trigger.draw(c, a.specimen(), theme, a.focus == .specimen and a.keyboard_focus and !a.currentDialog().opened),
             .alert_dialog => a.clear_trigger.draw(c, a.specimen(), theme, a.focus == .specimen and a.keyboard_focus and !a.currentDialog().opened),
@@ -691,7 +711,7 @@ const App = struct {
                     _ = a.tabs.select(i);
                     a.panel_focus = false;
                 },
-                .progress, .badge => {},
+                .kbd, .avatar, .separator, .alert, .progress, .badge => {},
                 .textarea, .input, .label, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => {},
             }
         }
@@ -974,14 +994,14 @@ const App = struct {
                 .checkbox_group => {
                     if (activate) _ = a.overlays.activate(a.overlays.cursor) else _ = a.overlays.move(!back, true);
                 },
-                .autocomplete, .combobox, .select, .form, .fieldset, .field, .input_group, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .progress, .badge, .slider, .meter => {},
+                .autocomplete, .combobox, .select, .form, .fieldset, .field, .input_group, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .kbd, .avatar, .separator, .alert, .progress, .badge, .slider, .meter => {},
             },
         }
     }
 
     fn interactive(a: App) bool {
         return switch (kinds[a.page]) {
-            .progress, .badge, .meter => false,
+            .kbd, .avatar, .separator, .alert, .progress, .badge, .meter => false,
             .slider => !a.opacity.disabled,
             .button => !a.button.disabled,
             .toggle => !a.bold.disabled,
@@ -1055,6 +1075,10 @@ const ExplorerAccess = struct {
                 n.disabled = covered;
                 break :blk n;
             },
+            .kbd => app.shortcut.node(),
+            .avatar => app.avatar.node(),
+            .separator => .{ .name = "Audio track divider", .role = .separator, .disabled = false, .focused = false },
+            .alert => app.alert.node(),
             .fieldset => app.credits.node(),
             .form => app.preset.node(),
             .toggle => app.bold.node(focused),
@@ -1099,6 +1123,7 @@ const ExplorerAccess = struct {
             a.specimen = access.add(a.tree.window, info, control_id);
         }
         access.update(a.specimen.?, info);
+        if (kinds[app.page] == .alert) access.chez_description(a.specimen.?, app.alert.description.ptr);
         if (kinds[app.page] == .alert_dialog) access.chez_description(a.specimen.?, app.markerStatus().ptr);
         if (covered) {
             const fresh = a.modal == null;
