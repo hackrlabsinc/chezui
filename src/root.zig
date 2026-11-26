@@ -1,0 +1,96 @@
+const std = @import("std");
+
+pub const Rect = struct {
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+
+    pub fn contains(r: Rect, x: i32, y: i32) bool {
+        return x >= r.x and x < r.x + r.w and y >= r.y and y < r.y + r.h;
+    }
+};
+
+pub const Theme = struct {
+    background: u24,
+    panel: u24,
+    raised: u24,
+    ink: u24,
+    accent: u24,
+
+    pub const dark: Theme = .{ .background = 0x191a1c, .panel = 0x26272a, .raised = 0x404246, .ink = 0xf0f0ed, .accent = 0x0872bc };
+    pub const light: Theme = .{ .background = 0xedece8, .panel = 0xffffff, .raised = 0xdeddd7, .ink = 0x202022, .accent = 0x096fae };
+};
+
+pub const Component = enum {
+    segmented_control,
+    toggle,
+
+    pub fn title(kind: Component) [:0]const u8 {
+        return switch (kind) {
+            .segmented_control => "Segmented control",
+            .toggle => "Toggle",
+        };
+    }
+};
+
+pub const SegmentedControl = struct {
+    labels: []const [:0]const u8,
+    selected: usize = 0,
+
+    fn segment(self: SegmentedControl, r: Rect, i: usize) Rect {
+        const n: i32 = @intCast(self.labels.len);
+        const left = @divFloor(r.w * @as(i32, @intCast(i)), n);
+        const right = @divFloor(r.w * @as(i32, @intCast(i + 1)), n);
+        return .{ .x = r.x + left, .y = r.y, .w = right - left, .h = r.h };
+    }
+
+    pub fn click(self: *SegmentedControl, r: Rect, x: i32, y: i32) void {
+        for (self.labels, 0..) |_, i| {
+            if (self.segment(r, i).contains(x, y)) self.selected = i;
+        }
+    }
+
+    pub fn move(self: *SegmentedControl, forward: bool) void {
+        if (self.labels.len == 0) return;
+        const delta = if (forward) 1 else self.labels.len - 1;
+        self.selected = (self.selected + delta) % self.labels.len;
+    }
+
+    pub fn draw(self: SegmentedControl, canvas: anytype, r: Rect, theme: Theme) void {
+        canvas.pill(r, theme.raised);
+        for (self.labels, 0..) |label, i| {
+            const cell = self.segment(r, i);
+            const active = self.selected == i;
+            if (active) canvas.pill(cell, theme.accent);
+            canvas.center(cell, label, if (active) 0xffffff else theme.ink);
+        }
+    }
+};
+
+pub const Toggle = struct {
+    checked: bool = false,
+
+    pub fn activate(self: *Toggle) void {
+        self.checked = !self.checked;
+    }
+
+    pub fn draw(self: Toggle, canvas: anytype, r: Rect, theme: Theme) void {
+        canvas.pill(r, if (self.checked) theme.accent else theme.raised);
+        const offset = if (self.checked) r.w - r.h else 0;
+        canvas.pill(.{ .x = r.x + offset + 4, .y = r.y + 4, .w = r.h - 8, .h = r.h - 8 }, if (self.checked) 0xffffff else theme.ink);
+    }
+};
+
+test "segment boundaries follow rendered widths and ignore outside clicks" {
+    var control: SegmentedControl = .{ .labels = &.{ "A", "B", "C" } };
+    const r: Rect = .{ .x = 10, .y = 5, .w = 100, .h = 24 };
+    control.click(r, 76, 5);
+    try std.testing.expectEqual(2, control.selected);
+    control.click(r, 11, 29);
+    try std.testing.expectEqual(2, control.selected);
+    control.move(true);
+    try std.testing.expectEqual(0, control.selected);
+    control.move(false);
+    try std.testing.expectEqual(2, control.selected);
+}
