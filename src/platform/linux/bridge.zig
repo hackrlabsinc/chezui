@@ -3,6 +3,7 @@ const ui = @import("chezui");
 pub const Node = opaque {};
 pub const Role = enum(c_int) { application, window, group, button, toggle, radio, checkbox, slider, meter, tab_list, tab, tab_panel, label, entry };
 pub extern fn chez_text(node: *Node, text: [*:0]const u8, caret: c_int) void;
+pub extern fn chez_multiline_text(node: *Node, text: [*:0]const u8, caret: c_int) void;
 pub extern fn chez_label_for(label: *Node, entry: *Node, link: bool) void;
 pub extern fn chez_tab_panel(tab: *Node, panel: *Node, link: bool) void;
 extern fn chez_selected(node: *Node, selected: bool) void;

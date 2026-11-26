@@ -85,6 +85,7 @@ typedef struct {
   ChezAccessible base;
   char *text;
   int caret;
+  bool multiline;
 } ChezEntry;
 typedef ChezAccessibleClass ChezEntryClass;
 static void text_interface(AtkTextIface *iface);
@@ -212,7 +213,9 @@ static AtkStateSet *states(AtkObject *obj) {
   if (node->focused)
     atk_state_set_add_state(set, ATK_STATE_FOCUSED);
   if (atk_object_get_role(obj) == ATK_ROLE_ENTRY) {
-    atk_state_set_add_state(set, ATK_STATE_SINGLE_LINE);
+    atk_state_set_add_state(set, ((ChezEntry *)node)->multiline
+                                     ? ATK_STATE_MULTI_LINE
+                                     : ATK_STATE_SINGLE_LINE);
     atk_state_set_add_state(set, ATK_STATE_EDITABLE);
   }
   if (node->expandable)
@@ -315,6 +318,17 @@ void chez_expanded(ChezAccessible *node, bool expanded) {
   }
 }
 static AtkObject *get_root(void) { return ATK_OBJECT(application); }
+void chez_multiline_text(ChezAccessible *node, const char *value, int caret) {
+  ChezEntry *entry = (ChezEntry *)node;
+  if (!entry->multiline) {
+    entry->multiline = true;
+    atk_object_notify_state_change(ATK_OBJECT(node), ATK_STATE_SINGLE_LINE,
+                                   false);
+    atk_object_notify_state_change(ATK_OBJECT(node), ATK_STATE_MULTI_LINE,
+                                   true);
+  }
+  chez_text(node, value, caret);
+}
 void chez_selected(ChezAccessible *node, bool selected) {
   if (node->selected != selected) {
     node->selected = selected;

@@ -47,7 +47,7 @@
 - [x] [Switch](https://coss.com/ui/docs/components/switch.md): A toggle control for binary on/off states.
 - [ ] [Table](https://coss.com/ui/docs/components/table.md): A structured data display component with rows and columns.
 - [x] [Tabs](https://coss.com/ui/docs/components/tabs.md): A navigation component for switching between different views or content panels.
-- [ ] [Textarea](https://coss.com/ui/docs/components/textarea.md): A multi-line text input for longer content.
+- [x] [Textarea](https://coss.com/ui/docs/components/textarea.md): A multi-line text input for longer content.
 - [ ] [Toast](https://coss.com/ui/docs/components/toast.md): A temporary notification message that appears and disappears automatically.
 - [x] [Toggle](https://coss.com/ui/docs/components/toggle.md): A button that switches between two states.
 - [x] [Toggle Group](https://coss.com/ui/docs/components/toggle-group.md): A group of toggle buttons where one or multiple can be selected.

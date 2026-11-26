@@ -30,6 +30,21 @@ const Canvas = struct {
     pub fn pill(c: Canvas, r: Rect, rgb: u24) void {
         c.rounded(r, @divTrunc(@min(r.w, r.h), 2), rgb);
     }
+    pub fn checkmark(c: Canvas, r: Rect, p: f32, rgb: u24) void {
+        if (c.shader) |shader| if (shader.shape(c.renderer, rect(r), 0, rgb, c.density, 0, c.opacity, p)) return;
+        const b = rect(r);
+        const x = b.x + b.w * 0.22;
+        const y = b.y + b.h * 0.52;
+        const mx = b.x + b.w * 0.42;
+        const my = b.y + b.h * 0.70;
+        const f = @min(1, p * 3);
+        c.color(rgb);
+        _ = s.SDL_RenderLine(c.renderer, x, y, x + (mx - x) * f, y + (my - y) * f);
+        if (p > 1.0 / 3.0) {
+            const t = (p - 1.0 / 3.0) * 1.5;
+            _ = s.SDL_RenderLine(c.renderer, mx, my, mx + b.w * 0.37 * t, my - b.h * 0.39 * t);
+        }
+    }
 
     pub fn rounded(c: Canvas, r: Rect, radius_px: i32, rgb: u24) void {
         const radius: f32 = @floatFromInt(radius_px);
@@ -105,6 +120,7 @@ const App = struct {
     overlays: ui.CheckboxGroup = .{ .name = "Viewer overlays", .options = &.{} },
     markers: usize = 0,
     field: ui.Input(256) = ui.Input(256).init("Rough cut") catch unreachable,
+    notes: ui.Textarea(4096) = ui.Textarea(4096).init("Hold on the wide shot.\nCut to the interview.") catch unreachable,
     keyboard_focus: bool = true,
     first_row: usize = 0,
     tabs: ui.Tabs = ui.Tabs.init("Clip inspector", &.{ .{ .label = "Video" }, .{ .label = "Audio" }, .{ .label = "Metadata" } }) catch unreachable,
@@ -219,7 +235,7 @@ const App = struct {
     }
 
     fn specimen(a: App) Rect {
-        if (a.textPage()) return .{ .x = 260, .y = 233, .w = @min(564, a.width - 308), .h = 42 };
+        if (a.textPage()) return .{ .x = 260, .y = 233, .w = @min(564, a.width - 308), .h = if (kinds[a.page] == .textarea) 136 else 42 };
         if (kinds[a.page] == .tabs) return .{ .x = 256, .y = 202, .w = @min(576, a.width - 296), .h = 44 };
         if (a.disclosurePage()) {
             var r = a.layout(0);
@@ -236,14 +252,14 @@ const App = struct {
             .badge => 76,
             .button, .toggle => 118,
             .toggle_group => 212,
-            .input, .label, .tabs, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
+            .textarea, .input, .label, .tabs, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
         };
         const h: i32 = switch (kinds[a.page]) {
             .switch_control, .checkbox => 24,
             .progress => 8,
             .badge => 28,
             .segmented_control, .button, .toggle, .toggle_group => 38,
-            .input, .label, .tabs, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
+            .textarea, .input, .label, .tabs, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
         };
         return .{ .x = @min(a.width - 48, 824) - w, .y = 224 - @divTrunc(h, 2), .w = w, .h = h };
     }
@@ -254,10 +270,10 @@ const App = struct {
         return kinds[a.page] == .slider or kinds[a.page] == .meter;
     }
     fn textPage(a: App) bool {
-        return kinds[a.page] == .input or kinds[a.page] == .label;
+        return kinds[a.page] == .input or kinds[a.page] == .label or kinds[a.page] == .textarea;
     }
     fn fieldLabel(a: App) ui.Label {
-        return .{ .text = if (kinds[a.page] == .input) "Sequence name" else "Clip name" };
+        return .{ .text = if (kinds[a.page] == .input) "Sequence name" else if (kinds[a.page] == .textarea) "Edit notes" else "Clip name" };
     }
     fn labelRect(a: App) Rect {
         const r = a.specimen();
@@ -288,11 +304,10 @@ const App = struct {
         c.text(240, 22, "Component explorer", theme.muted);
         c.typeAt(240, 85, kinds[a.page].title(), theme.ink, 32, false);
         c.text(240, 154, "Preview", theme.muted);
-        const surface = Rect{ .x = 240, .y = 184, .w = @min(608, a.width - 264), .h = if (a.textPage()) 112 else if (kinds[a.page] == .tabs) 170 else if (a.disclosurePage()) a.disclosureHeight() + 44 else if (a.choicePage()) 192 else if (a.rangePage()) 128 else 80 };
-        c.shadow(surface, 12, 4, 3, theme);
-        c.rounded(surface, 12, theme.panel);
+        const surface = Rect{ .x = 240, .y = 184, .w = @min(608, a.width - 264), .h = if (a.textPage()) a.specimen().h + 70 else if (kinds[a.page] == .tabs) 170 else if (a.disclosurePage()) a.disclosureHeight() + 44 else if (a.choicePage()) 192 else if (a.rangePage()) 128 else 80 };
+        ui.raisedFace(c, surface, 12, theme.panel, theme, 4);
         if (!a.textPage() and !a.disclosurePage() and kinds[a.page] != .tabs) c.text(260, 214, switch (kinds[a.page]) {
-            .input, .label, .tabs, .accordion, .collapsible => unreachable,
+            .textarea, .input, .label, .tabs, .accordion, .collapsible => unreachable,
             .switch_control => "Show guides",
             .checkbox => "Snap to grid",
             .progress => "Exporting",
@@ -327,10 +342,10 @@ const App = struct {
             .checkbox_group => a.overlays.drawHovered(c, a.specimen(), theme, a.focus == .specimen, &a.hover),
             .slider => a.opacity.draw(c, a.specimen(), interactive_theme, a.focus == .specimen),
             .meter => a.storage.draw(c, a.specimen(), theme),
-            .input, .label => {
+            .textarea, .input, .label => {
                 a.fieldLabel().draw(c, a.labelRect(), theme);
                 if (a.focus == .specimen and a.keyboard_focus) halo(c, a.specimen(), 8, theme, theme.panel);
-                a.field.draw(c, a.specimen(), theme, a.focus == .specimen);
+                if (kinds[a.page] == .textarea) a.notes.draw(c, a.specimen(), theme, a.focus == .specimen) else a.field.draw(c, a.specimen(), theme, a.focus == .specimen);
             },
             .tabs => {
                 a.tabs.draw(c, a.specimen(), theme, a.focus == .specimen and !a.panel_focus, &a.hover);
@@ -378,7 +393,17 @@ const App = struct {
                 }
             }
         }
-        c.text(240, a.height - 38, "Tab   Focus       ↑ ↓   Browse       Space   Activate", theme.muted);
+        if (kinds[a.page] == .checkbox and a.height >= 455) {
+            c.text(240, 296, "Appearance", theme.muted);
+            for ([_][:0]const u8{ "Solid", "Ghost", "Raised" }, 0..) |label, i| {
+                var example = a.checkbox;
+                example.appearance = @fromBackingInt(@intCast(i));
+                const x = 256 + @as(i32, @intCast(i)) * 105;
+                example.draw(c, .{ .x = x, .y = 338, .w = 24, .h = 24 }, theme);
+                c.text(x, 374, label, theme.ink);
+            }
+        }
+        c.text(240, a.height - 38, if (kinds[a.page] == .textarea) "Enter   New line       ↑ ↓   Move caret       Tab   Leave field" else "Tab   Focus       ↑ ↓   Browse       Space   Activate", theme.muted);
     }
 
     fn click(a: *App, x: i32, y: i32) void {
@@ -419,7 +444,7 @@ const App = struct {
                     a.panel_focus = false;
                 },
                 .progress, .badge => {},
-                .input, .label, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => {},
+                .textarea, .input, .label, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => {},
             }
         }
     }
@@ -427,6 +452,16 @@ const App = struct {
     fn key(a: *App, code: s.SDL_Keycode, shift: bool) void {
         a.keyboard_focus = true;
         if (a.textPage() and a.focus == .specimen and code != s.SDLK_TAB) {
+            if (kinds[a.page] == .textarea) {
+                switch (code) {
+                    s.SDLK_RETURN, s.SDLK_KP_ENTER => a.notes.insert("\n") catch {},
+                    s.SDLK_LEFT, s.SDLK_RIGHT => a.notes.move(code == s.SDLK_RIGHT),
+                    s.SDLK_HOME, s.SDLK_END => a.notes.lineEdge(code == s.SDLK_END),
+                    s.SDLK_DELETE, s.SDLK_BACKSPACE => a.notes.erase(code == s.SDLK_BACKSPACE),
+                    else => {},
+                }
+                return;
+            }
             switch (code) {
                 s.SDLK_LEFT, s.SDLK_RIGHT => a.field.move(code == s.SDLK_RIGHT),
                 s.SDLK_HOME => a.field.caret = 0,
@@ -559,7 +594,7 @@ const App = struct {
                 .checkbox_group => {
                     if (activate) _ = a.overlays.activate(a.overlays.cursor) else _ = a.overlays.move(!back, true);
                 },
-                .input, .label, .tabs, .accordion, .collapsible, .progress, .badge, .slider, .meter => {},
+                .textarea, .input, .label, .tabs, .accordion, .collapsible, .progress, .badge, .slider, .meter => {},
             },
         }
     }
@@ -654,7 +689,7 @@ const ExplorerAccess = struct {
                 access.chez_label_for(a.children[0], a.children[1], true);
                 a.labelled = true;
             } else access.update(a.children[1], entry);
-            access.chez_text(a.children[1], app.field.value().ptr, @intCast(app.field.offset()));
+            if (kinds[app.page] == .textarea) access.chez_multiline_text(a.children[1], app.notes.value().ptr, @intCast(app.notes.offset())) else access.chez_text(a.children[1], app.field.value().ptr, @intCast(app.field.offset()));
         }
         const count = switch (kinds[app.page]) {
             .toggle_group => app.alignment.items.len,
@@ -853,6 +888,18 @@ pub fn main(init: std.process.Init) !void {
         const now = s.SDL_GetTicks();
         const before = app.hover;
         var animating = app.animate(now - previous);
+        if (kinds[app.page] == .checkbox) {
+            const old = app.checkbox.stroke.value;
+            const moving = app.checkbox.advance(now - previous, app.reduced_motion or capture);
+            animating = animating or moving;
+            dirty = dirty or old != app.checkbox.stroke.value;
+        }
+        if (kinds[app.page] == .checkbox_group) for (app.overlays.options) |*option| {
+            const old = option.stroke.value;
+            const moving = option.stroke.advance(if (option.checked) 1 else 0, now - previous, 185, app.reduced_motion or capture);
+            animating = animating or moving;
+            dirty = dirty or old != option.stroke.value;
+        };
         if (kinds[app.page] == .switch_control) {
             const old = app.toggle.position.value;
             const moving = app.toggle.advance(now - previous, app.reduced_motion or capture);
@@ -926,10 +973,13 @@ pub fn main(init: std.process.Init) !void {
             },
             s.SDL_EVENT_QUIT => return,
             s.SDL_EVENT_TEXT_INPUT => if (editing and event.text.text != null) {
-                app.field.insert(std.mem.span(event.text.text)) catch continue;
+                if (kinds[app.page] == .textarea) app.notes.insert(std.mem.span(event.text.text)) catch continue else app.field.insert(std.mem.span(event.text.text)) catch continue;
                 dirty = true;
             },
-            s.SDL_EVENT_KEY_DOWN => if (!event.key.repeat or ((app.textPage() or kinds[app.page] == .slider) and app.focus == .specimen and event.key.key != s.SDLK_TAB)) app.key(event.key.key, event.key.mod & s.SDL_KMOD_SHIFT != 0),
+            s.SDL_EVENT_KEY_DOWN => if (editing and kinds[app.page] == .textarea and (event.key.key == s.SDLK_UP or event.key.key == s.SDLK_DOWN)) {
+                app.keyboard_focus = true;
+                app.notes.vertical(canvas, app.specimen().w - 28, event.key.key == s.SDLK_DOWN);
+            } else if (!event.key.repeat or ((app.textPage() or kinds[app.page] == .slider) and app.focus == .specimen and event.key.key != s.SDLK_TAB)) app.key(event.key.key, event.key.mod & s.SDL_KMOD_SHIFT != 0),
             s.SDL_EVENT_KEY_UP => app.keyUp(event.key.key),
             s.SDL_EVENT_WINDOW_FOCUS_LOST => {
                 app.button.down = false;
@@ -951,7 +1001,9 @@ pub fn main(init: std.process.Init) !void {
                 if (s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
                     const x: i32 = @intFromFloat(@floor(event.button.x));
                     const y: i32 = @intFromFloat(@floor(event.button.y));
-                    if (app.textPage() and app.specimen().contains(x, y)) app.field.place(canvas, app.specimen(), x);
+                    if (app.textPage() and app.specimen().contains(x, y)) {
+                        if (kinds[app.page] == .textarea) app.notes.placeMultiline(canvas, app.specimen(), x, y) else app.field.place(canvas, app.specimen(), x);
+                    }
                     if (app.opacity.dragging) app.opacity.drag(app.specimen(), x) else app.click(x, y);
                 }
                 if (app.opacity.dragging) {

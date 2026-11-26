@@ -43,7 +43,8 @@ fn paint(c: anytype, r: ui.Rect, t: ui.Theme, label: [:0]const u8, disabled: boo
         c.rounded(.{ .x = r.x - 2, .y = r.y - 2, .w = r.w + 4, .h = r.h + 4 }, 10, t.panel);
     }
     const accent = (primary != pressed) and !disabled;
-    c.rounded(r, 8, if (disabled) t.panel else if (accent) t.accent else t.raised);
+    const face = if (disabled) t.panel else if (accent) t.accent else t.raised;
+    if (pressed or disabled) c.rounded(r, 8, face) else ui.raisedFace(c, r, 8, face, t, 2);
     if (pressed and !primary) c.rounded(.{ .x = r.x + @divTrunc(r.w - 14, 2), .y = r.y + r.h - 5, .w = 14, .h = 2 }, 1, if (disabled) t.muted else t.on_accent);
     c.center(r, label, if (disabled) t.muted else if (accent) t.on_accent else t.ink);
 }

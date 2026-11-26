@@ -4,6 +4,7 @@ pub const Option = struct {
     label: [:0]const u8,
     checked: bool = false,
     disabled: bool = false,
+    stroke: ui.Transition = .{},
 };
 
 pub const RadioGroup = Group(true);
@@ -22,6 +23,7 @@ fn Group(comptime exclusive: bool) type {
             var seen_checked = false;
             var first_enabled: ?usize = null;
             for (options, 0..) |*item, i| {
+                if (!exclusive) _ = item.stroke.advance(if (item.checked) 1 else 0, 0, 0, true);
                 if (!item.disabled and first_enabled == null) first_enabled = i;
                 if (exclusive and item.checked) {
                     if (seen_checked) item.checked = false else if (!item.disabled) self.cursor = i;
@@ -102,8 +104,9 @@ fn Group(comptime exclusive: bool) type {
                 }
                 c.rounded(mark, radius, if (state.disabled) t.raised else if (item.checked) t.accent else t.muted);
                 if (item.checked) {
-                    if (exclusive) c.pill(.{ .x = mark.x + 6, .y = mark.y + 6, .w = 8, .h = 8 }, t.on_accent) else c.center(mark, "✓", t.on_accent);
+                    if (exclusive) c.pill(.{ .x = mark.x + 6, .y = mark.y + 6, .w = 8, .h = 8 }, t.on_accent);
                 } else c.rounded(.{ .x = mark.x + 2, .y = mark.y + 2, .w = size - 4, .h = size - 4 }, radius - 2, t.panel);
+                if (!exclusive and item.stroke.value > 0) c.checkmark(mark, item.stroke.value, if (item.checked) t.on_accent else t.accent);
                 c.text(mark.x + 32, mark.y, item.label, if (state.disabled) t.muted else t.ink);
             }
         }

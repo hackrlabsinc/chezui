@@ -21,10 +21,24 @@ pub const Theme = struct {
     muted: u24 = 0xadadae,
     shadow_color: u24 = 0x000000,
     shadow_opacity: f32 = 0.16,
+    relief: bool = true,
+    highlight: u24 = 0xffffff,
 
     pub const dark: Theme = .{ .background = 0x191a1c, .panel = 0x26272a, .raised = 0x404246, .ink = 0xf0f0ed, .accent = 0x0872bc };
     pub const light: Theme = .{ .background = 0xedece8, .panel = 0xffffff, .raised = 0xdeddd7, .ink = 0x202022, .accent = 0x096fae, .muted = 0x595a5d, .shadow_opacity = 0.09 };
 };
+
+/// A raised face lit from above. Flat themes retain identical layout and hit areas.
+pub fn raisedFace(c: anytype, r: Rect, radius: i32, face: u24, t: Theme, blur: f32) void {
+    if (!t.relief) {
+        c.rounded(r, radius, face);
+        return;
+    }
+    c.shadow(r, radius, blur, if (blur > 2) 3 else 1, t);
+    c.rounded(r, radius, blend(face, t.shadow_color, 0.22));
+    c.rounded(.{ .x = r.x, .y = r.y, .w = r.w, .h = r.h - 1 }, radius, blend(face, t.highlight, 0.18));
+    c.rounded(.{ .x = r.x + 1, .y = r.y + 1, .w = r.w - 2, .h = r.h - 3 }, @max(1, radius - 1), face);
+}
 
 pub fn blend(base: u24, target: u24, amount: f32) u24 {
     var rgb: u24 = 0;
@@ -54,6 +68,7 @@ pub const Component = enum {
     tabs,
     input,
     label,
+    textarea,
 
     pub fn title(kind: Component) [:0]const u8 {
         return switch (kind) {
@@ -71,6 +86,7 @@ pub const Component = enum {
             .tabs => "Tabs",
             .input => "Input",
             .label => "Label",
+            .textarea => "Textarea",
             .checkbox => "Checkbox",
             .progress => "Progress",
             .badge => "Badge",
@@ -127,13 +143,13 @@ pub const Switch = struct {
         canvas.pill(r, blend(theme.raised, theme.accent, self.position.value));
         const offset: i32 = @intFromFloat(@round(self.position.value * @as(f32, @floatFromInt(r.w - r.h))));
         const thumb = Rect{ .x = r.x + offset + 3, .y = r.y + 3, .w = r.h - 6, .h = r.h - 6 };
-        canvas.shadow(thumb, @divFloor(thumb.h, 2), 1.4, 1, theme);
-        canvas.pill(thumb, blend(theme.ink, theme.on_accent, self.position.value));
+        raisedFace(canvas, thumb, @divFloor(thumb.h, 2), blend(theme.ink, theme.on_accent, self.position.value), theme, 1.4);
     }
 };
 
 pub const Button = @import("actions.zig").Button;
 pub const Input = @import("input.zig").Input;
+pub const Textarea = @import("input.zig").Textarea;
 pub const Label = @import("input.zig").Label;
 test {
     _ = @import("input.zig");
@@ -164,14 +180,31 @@ test {
 
 pub const Checkbox = struct {
     checked: bool = false,
+    appearance: enum { solid, ghost, raised } = .raised,
+    stroke: Transition = .{},
+    pub fn advance(self: *Checkbox, dt: u64, reduced: bool) bool {
+        return self.stroke.advance(if (self.checked) 1 else 0, dt, 185, reduced);
+    }
 
     pub fn activate(self: *Checkbox) void {
         self.checked = !self.checked;
     }
 
     pub fn draw(self: Checkbox, canvas: anytype, r: Rect, theme: Theme) void {
-        canvas.rounded(r, 5, if (self.checked) theme.accent else theme.raised);
-        if (self.checked) canvas.center(r, "✓", theme.on_accent);
+        const p = self.stroke.value;
+        const face = blend(theme.raised, theme.accent, p);
+        const inner = Rect{ .x = r.x + 1, .y = r.y + 1, .w = r.w - 2, .h = r.h - 2 };
+        switch (self.appearance) {
+            .solid => canvas.rounded(r, 5, face),
+            .ghost => {
+                canvas.rounded(r, 5, blend(theme.muted, theme.accent, p));
+                canvas.rounded(inner, 4, theme.panel);
+            },
+            .raised => {
+                raisedFace(canvas, r, 5, face, theme, 2);
+            },
+        }
+        if (p > 0) canvas.checkmark(r, p, if (self.appearance == .ghost) theme.accent else theme.on_accent);
     }
 };
 

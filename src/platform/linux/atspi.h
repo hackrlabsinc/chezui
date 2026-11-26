@@ -26,6 +26,7 @@ void chez_remove(ChezAccessible *parent, ChezAccessible *child);
 void chez_state(ChezAccessible *node, bool enabled, bool focused, bool pressed);
 void chez_expanded(ChezAccessible *node, bool expanded);
 void chez_text(ChezAccessible *node, const char *text, int caret);
+void chez_multiline_text(ChezAccessible *node, const char *text, int caret);
 void chez_label_for(ChezAccessible *label, ChezAccessible *entry, bool link);
 void chez_selected(ChezAccessible *node, bool selected);
 void chez_tab_panel(ChezAccessible *tab, ChezAccessible *panel, bool link);

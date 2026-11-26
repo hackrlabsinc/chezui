@@ -220,3 +220,21 @@ for page, name in [("Input", "Sequence name"), ("Label", "Clip name")]:
         subprocess.run(["xdotool", "key", "Home", "Delete", "Right"], check=True)
         wait(lambda: text.getText(0, -1) == "ough cut 1" and text.caretOffset == 1, "Home/Delete/Right")
     print(f"{page}: {name} LABEL_FOR ↔ LABELLED_BY; external text={text.getText(0, -1)!r}, caret={text.caretOffset}")
+
+notes = specimen("Textarea", "Textarea", spi.ROLE_GROUPING)
+label, entry = list(notes)
+assert entry.name == label.name == "Edit notes"
+wait(lambda: state(entry, spi.STATE_MULTI_LINE), "multiline entry state")
+assert not state(entry, spi.STATE_SINGLE_LINE)
+text = entry.queryText()
+original = text.getText(0, -1)
+assert original == "Hold on the wide shot.\nCut to the interview."
+subprocess.run(["xdotool", "key", "Tab", "Return", "type", "Mix"], check=True)
+wait(lambda: text.getText(0, -1) == original + "\nMix", "newline and text entered")
+subprocess.run(["xdotool", "key", "Home", "Right", "Up"], check=True)
+wait(lambda: text.caretOffset == len("Hold on the wide shot.\nC"), "up into previous line")
+subprocess.run(["xdotool", "key", "Down"], check=True)
+wait(lambda: text.caretOffset == len(original) + 2, "down restores horizontal position")
+subprocess.run(["xdotool", "key", "Home", "BackSpace"], check=True)
+wait(lambda: text.getText(0, -1) == original + "Mix", "backspace merges adjacent lines")
+print("Edit notes: multiline entry; Return inserted LF, Up/Down preserved column, Backspace joined lines; AT-SPI text and caret verified")
