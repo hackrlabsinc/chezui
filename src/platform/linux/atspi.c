@@ -220,7 +220,7 @@ static AtkStateSet *states(AtkObject *obj) {
     atk_state_set_add_state(set, ATK_STATE_REQUIRED);
   if (node->invalid)
     atk_state_set_add_state(set, ATK_STATE_INVALID_ENTRY);
-  if (atk_object_get_role(obj) == ATK_ROLE_ENTRY) {
+  if (G_TYPE_CHECK_INSTANCE_TYPE(obj, chez_entry_get_type())) {
     atk_state_set_add_state(set, ((ChezEntry *)node)->multiline
                                      ? ATK_STATE_MULTI_LINE
                                      : ATK_STATE_SINGLE_LINE);
@@ -268,12 +268,13 @@ ChezAccessible *chez_node(ChezAccessible *parent, enum ChezRole role,
       ATK_ROLE_PAGE_TAB_LIST, ATK_ROLE_PAGE_TAB,      ATK_ROLE_PANEL,
       ATK_ROLE_LABEL,         ATK_ROLE_ENTRY,         ATK_ROLE_SPIN_BUTTON,
       ATK_ROLE_FORM,          ATK_ROLE_COMBO_BOX,     ATK_ROLE_LIST_BOX,
-      ATK_ROLE_LIST_ITEM};
+      ATK_ROLE_LIST_ITEM,     ATK_ROLE_COMBO_BOX};
   ChezAccessible *node = g_object_new(
       role == CHEZ_SLIDER || role == CHEZ_METER || role == CHEZ_SPIN_BUTTON
           ? chez_range_get_type()
-      : role == CHEZ_ENTRY ? chez_entry_get_type()
-                           : chez_accessible_get_type(),
+      : role == CHEZ_ENTRY || role == CHEZ_COMBOBOX
+          ? chez_entry_get_type()
+          : chez_accessible_get_type(),
       NULL);
   node->id = id;
   atk_object_initialize(ATK_OBJECT(node), NULL);

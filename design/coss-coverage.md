@@ -11,7 +11,7 @@
 - [x] [Checkbox](https://coss.com/ui/docs/components/checkbox.md): A binary toggle input for selecting one or multiple options.
 - [x] [Checkbox Group](https://coss.com/ui/docs/components/checkbox-group.md): A collection of related checkboxes with group-level control.
 - [x] [Collapsible](https://coss.com/ui/docs/components/collapsible.md): A component that toggles visibility of content sections.
-- [ ] [Combobox](https://coss.com/ui/docs/components/combobox.md): An input combined with a list of predefined items to select.
+- [x] [Combobox](https://coss.com/ui/docs/components/combobox.md): An input combined with a list of predefined items to select.
 - [ ] [Command](https://coss.com/ui/docs/components/command.md): A command palette component built with Dialog and Autocomplete for searching and executing commands.
 - [ ] [Context Menu](https://coss.com/ui/docs/components/context-menu.md): A menu that appears at the pointer on right click or long press.
 - [ ] [Date Picker](https://coss.com/ui/docs/components/date-picker.md): A date selection component, often combined with a calendar in a popover or input.

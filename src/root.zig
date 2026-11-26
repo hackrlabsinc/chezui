@@ -76,6 +76,7 @@ pub const Component = enum {
     fieldset,
     form,
     select,
+    combobox,
 
     pub fn title(kind: Component) [:0]const u8 {
         return switch (kind) {
@@ -100,6 +101,7 @@ pub const Component = enum {
             .fieldset => "Fieldset",
             .form => "Form",
             .select => "Select",
+            .combobox => "Combobox",
             .checkbox => "Checkbox",
             .progress => "Progress",
             .badge => "Badge",
@@ -171,6 +173,7 @@ pub const Field = @import("field.zig").Field;
 pub const Fieldset = @import("fieldset.zig").Fieldset;
 pub const Form = @import("form.zig").Form;
 pub const Select = @import("select.zig").Select;
+pub const Combobox = @import("combobox.zig").Combobox;
 test {
     _ = @import("field.zig");
 }
