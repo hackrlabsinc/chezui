@@ -39,7 +39,7 @@
 - [ ] [Scroll Area](https://coss.com/ui/docs/components/scroll-area.md): A container with custom scrollbars for overflow content.
 - [x] [Select](https://coss.com/ui/docs/components/select.md): A common form component for choosing a predefined value in a dropdown menu.
 - [ ] [Separator](https://coss.com/ui/docs/components/separator.md): A visual divider for separating content sections.
-- [ ] [Sheet](https://coss.com/ui/docs/components/sheet.md): A flyout that opens from the side of the screen, based on the dialog component.
+- [x] [Sheet](https://coss.com/ui/docs/components/sheet.md): A flyout that opens from the side of the screen, based on the dialog component.
 - [ ] [Sidebar](https://coss.com/ui/docs/components/sidebar.md): A collapsible side panel for navigation and secondary content.
 - [ ] [Skeleton](https://coss.com/ui/docs/components/skeleton.md): A placeholder for loading content.
 - [x] [Slider](https://coss.com/ui/docs/components/slider.md): A draggable control for selecting values from a continuous range.

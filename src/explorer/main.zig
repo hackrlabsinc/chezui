@@ -119,6 +119,8 @@ const App = struct {
     quality: ui.RadioGroup = .{ .name = "Playback quality", .options = &.{} },
     overlays: ui.CheckboxGroup = .{ .name = "Viewer overlays", .options = &.{} },
     markers: usize = 0,
+    sheet: ui.Sheet = .{ .dialog = .{ .title = "Viewer inspector" } },
+    sheet_trigger: ui.Button = .{ .label = "Open inspector" },
     settings: ui.Dialog = .{ .title = "Viewer settings" },
     clear_alert: ui.AlertDialog = ui.AlertDialog.init("Clear timeline markers?", "This removes all markers from the timeline.", "Clear markers"),
     clear_trigger: ui.Button = .{ .label = "Clear markers" },
@@ -187,19 +189,20 @@ const App = struct {
         return .{ .x = 0, .y = 0, .w = a.width, .h = a.height };
     }
     fn modalPage(a: *const App) bool {
-        return kinds[a.page] == .dialog or kinds[a.page] == .alert_dialog;
+        return kinds[a.page] == .dialog or kinds[a.page] == .alert_dialog or kinds[a.page] == .sheet;
     }
     fn currentDialog(a: *App) *ui.Dialog {
-        return if (kinds[a.page] == .alert_dialog) &a.clear_alert.dialog else &a.settings;
+        return if (kinds[a.page] == .alert_dialog) &a.clear_alert.dialog else if (kinds[a.page] == .sheet) &a.sheet.dialog else &a.settings;
     }
     fn openDialog(a: *App) void {
         a.pressed_modal = null;
-        if (kinds[a.page] == .alert_dialog) a.clear_alert.open() else a.settings.open(0);
+        if (kinds[a.page] == .alert_dialog) a.clear_alert.open() else a.currentDialog().open(0);
     }
     fn markerStatus(a: *const App) [:0]const u8 {
         return if (a.has_markers) "3 timeline markers" else "0 timeline markers";
     }
     fn modalBounds(a: *App) Rect {
+        if (kinds[a.page] == .sheet) return a.sheet.bounds(a.viewport());
         if (kinds[a.page] == .alert_dialog) return a.currentDialog().bounds(a.viewport(), 388, 160);
         return a.currentDialog().bounds(a.viewport(), 352, 166);
     }
@@ -350,7 +353,7 @@ const App = struct {
             .checkbox => 24,
             .progress => 128,
             .badge => 76,
-            .button, .toggle, .dialog, .alert_dialog => 118,
+            .button, .toggle, .dialog, .alert_dialog, .sheet => 118,
             .toggle_group => 212,
             .form, .fieldset, .field, .input_group, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
         };
@@ -360,7 +363,7 @@ const App = struct {
             .switch_control, .checkbox => 24,
             .progress => 8,
             .badge => 28,
-            .segmented_control, .button, .toggle, .toggle_group, .dialog, .alert_dialog => 38,
+            .segmented_control, .button, .toggle, .toggle_group, .dialog, .alert_dialog, .sheet => 38,
             .form, .fieldset, .field, .input_group, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
         };
         return .{ .x = @min(a.width - 48, 824) - w, .y = 224 - @divTrunc(h, 2), .w = w, .h = h };
@@ -421,6 +424,7 @@ const App = struct {
             .badge => "Review status",
             .segmented_control => "View",
             .button => if (a.markers == 0) "Markers" else "Marker added",
+            .sheet => "Viewer inspector",
             .dialog => "Viewer preferences",
             .alert_dialog => a.markerStatus(),
             .toggle => "Text style",
@@ -445,6 +449,7 @@ const App = struct {
             .progress => (ui.Progress{ .fraction = 0.62 }).draw(c, a.specimen(), theme),
             .badge => (ui.Badge{ .label = "In review" }).draw(c, a.specimen(), theme),
             .button => a.button.draw(c, a.specimen(), interactive_theme, a.focus == .specimen),
+            .sheet => a.sheet_trigger.draw(c, a.specimen(), theme, a.focus == .specimen and a.keyboard_focus and !a.currentDialog().opened),
             .dialog => a.settings_trigger.draw(c, a.specimen(), theme, a.focus == .specimen and a.keyboard_focus and !a.currentDialog().opened),
             .alert_dialog => a.clear_trigger.draw(c, a.specimen(), theme, a.focus == .specimen and a.keyboard_focus and !a.currentDialog().opened),
             .toggle => a.bold.draw(c, a.specimen(), interactive_theme, a.focus == .specimen),
@@ -664,7 +669,7 @@ const App = struct {
                 .checkbox => a.checkbox.activate(),
                 .form, .fieldset, .field => {},
                 .select => a.preview_scale.open(),
-                .dialog, .alert_dialog => a.openDialog(),
+                .dialog, .alert_dialog, .sheet => a.openDialog(),
                 .autocomplete, .combobox => {
                     a.suggestions().open();
                     a.browsing_suggestions = false;
@@ -960,7 +965,7 @@ const App = struct {
                 .switch_control => if (activate) a.toggle.activate(),
                 .checkbox => if (activate) a.checkbox.activate(),
                 .button => if (activate) a.button.begin(),
-                .dialog, .alert_dialog => if (activate) a.openDialog(),
+                .dialog, .alert_dialog, .sheet => if (activate) a.openDialog(),
                 .toggle => if (activate) a.bold.activate(),
                 .toggle_group => if (activate) a.alignment.activate(a.alignment.cursor) else a.alignment.move(!back),
                 .radio_group => {
@@ -1045,8 +1050,8 @@ const ExplorerAccess = struct {
             .select => app.preview_scale.node(focused),
             .autocomplete, .combobox => .{ .name = app.suggestions().picker.name, .role = .combobox, .expanded = app.suggestions().picker.opened, .focused = focused and !app.browsing_suggestions, .disabled = false },
             .button => app.button.node(focused),
-            .alert_dialog, .dialog => blk: {
-                var n = if (kinds[app.page] == .alert_dialog) app.clear_trigger.node(focused) else app.settings_trigger.node(focused);
+            .alert_dialog, .dialog, .sheet => blk: {
+                var n = if (kinds[app.page] == .alert_dialog) app.clear_trigger.node(focused) else if (kinds[app.page] == .sheet) app.sheet_trigger.node(focused) else app.settings_trigger.node(focused);
                 n.disabled = covered;
                 break :blk n;
             },

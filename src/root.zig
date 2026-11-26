@@ -81,6 +81,7 @@ pub const Component = enum {
     autocomplete,
     dialog,
     alert_dialog,
+    sheet,
 
     pub fn title(kind: Component) [:0]const u8 {
         return switch (kind) {
@@ -109,6 +110,7 @@ pub const Component = enum {
             .autocomplete => "Autocomplete",
             .dialog => "Dialog",
             .alert_dialog => "Alert dialog",
+            .sheet => "Sheet",
             .checkbox => "Checkbox",
             .progress => "Progress",
             .badge => "Badge",
@@ -184,6 +186,7 @@ pub const Combobox = @import("combobox.zig").Combobox;
 pub const Autocomplete = @import("autocomplete.zig").Autocomplete;
 pub const Dialog = @import("dialog.zig").Dialog;
 pub const AlertDialog = @import("alert_dialog.zig").AlertDialog;
+pub const Sheet = @import("sheet.zig").Sheet;
 test {
     _ = @import("field.zig");
 }
