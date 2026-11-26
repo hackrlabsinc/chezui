@@ -321,3 +321,28 @@ for target in [editor, director]:
     subprocess.run(["xdotool", "key", "shift+Tab"], check=True)
     wait(lambda: state(target, spi.STATE_FOCUSED), "reverse traversal: " + target.name)
 print("Clip credits: non-focusable grouping with labelled Director and Editor entries; Tab visits both then exits, Shift+Tab returns in reverse, values independent")
+
+form = specimen("Form", "Create preset", spi.ROLE_FORM)
+fieldset = find(form, "Export preset")
+entries = [child for child in fieldset if child.getRole() == spi.ROLE_ENTRY]
+name, fmt = entries
+assert [entry.name for entry in entries] == ["Preset name", "File format"]
+assert all(state(entry, spi.STATE_REQUIRED) for entry in entries)
+submit = find(form, "Create preset")
+assert submit.getRole() == spi.ROLE_PUSH_BUTTON
+subprocess.run(["xdotool", "key", "Tab", "Tab", "Tab"], check=True)
+wait(lambda: state(submit, spi.STATE_FOCUSED), "Tab reaches submit")
+subprocess.run(["xdotool", "key", "space"], check=True)
+wait(lambda: state(name, spi.STATE_FOCUSED) and all(state(e, spi.STATE_INVALID_ENTRY) for e in entries), "failed submit focuses first invalid field")
+for entry, error in [(name, "Name this preset."), (fmt, "Enter a file format.")]:
+    assert entry.description == error
+    assert any(r.getRelationType() == spi.RELATION_DESCRIBED_BY and r.getTarget(0).name == error for r in entry.getRelationSet())
+assert find(form, "Preset created") is None
+subprocess.run(["xdotool", "type", "Review copy"], check=True)
+subprocess.run(["xdotool", "key", "Return"], check=True)
+wait(lambda: state(fmt, spi.STATE_FOCUSED) and not state(name, spi.STATE_INVALID_ENTRY), "Enter focuses remaining invalid field")
+subprocess.run(["xdotool", "type", "mp4"], check=True)
+subprocess.run(["xdotool", "key", "Return"], check=True)
+wait(lambda: find(form, "Preset created") and not state(fmt, spi.STATE_INVALID_ENTRY), "valid keyboard submission")
+assert [e.queryText().getText(0, -1) for e in entries] == ["Review copy", "mp4"]
+print("Create preset: Space submits from button; focus moves to Preset name then File format; both errors linked via DESCRIBED_BY; Enter submits Review copy / mp4")
