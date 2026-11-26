@@ -119,6 +119,7 @@ const App = struct {
     quality: ui.RadioGroup = .{ .name = "Playback quality", .options = &.{} },
     overlays: ui.CheckboxGroup = .{ .name = "Viewer overlays", .options = &.{} },
     markers: usize = 0,
+    frames: ui.NumberField = ui.NumberField.init("Frame offset", -120, 120, 12, 2) catch unreachable,
     field: ui.Input(256) = ui.Input(256).init("Rough cut") catch unreachable,
     notes: ui.Textarea(4096) = ui.Textarea(4096).init("Hold on the wide shot.\nCut to the interview.") catch unreachable,
     keyboard_focus: bool = true,
@@ -144,6 +145,9 @@ const App = struct {
         a.pointer_x = x;
         a.pointer_y = y;
         a.hovered = switch (kinds[a.page]) {
+            .number_field => for ([_]bool{ false, true }, 0..) |up, i| {
+                if (!a.frames.button(up).disabled and ui.NumberField.stepRect(a.specimen(), up).contains(x, y)) break i;
+            } else null,
             .tabs => a.tabs.hit(a.specimen(), x, y),
             .accordion, .collapsible => a.hitDisclosure(x, y),
             .radio_group => a.quality.hit(a.specimen(), x, y),
@@ -252,14 +256,14 @@ const App = struct {
             .badge => 76,
             .button, .toggle => 118,
             .toggle_group => 212,
-            .textarea, .input, .label, .tabs, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
+            .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
         };
         const h: i32 = switch (kinds[a.page]) {
             .switch_control, .checkbox => 24,
             .progress => 8,
             .badge => 28,
             .segmented_control, .button, .toggle, .toggle_group => 38,
-            .textarea, .input, .label, .tabs, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
+            .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
         };
         return .{ .x = @min(a.width - 48, 824) - w, .y = 224 - @divTrunc(h, 2), .w = w, .h = h };
     }
@@ -270,10 +274,10 @@ const App = struct {
         return kinds[a.page] == .slider or kinds[a.page] == .meter;
     }
     fn textPage(a: App) bool {
-        return kinds[a.page] == .input or kinds[a.page] == .label or kinds[a.page] == .textarea;
+        return kinds[a.page] == .input or kinds[a.page] == .label or kinds[a.page] == .textarea or kinds[a.page] == .number_field;
     }
     fn fieldLabel(a: App) ui.Label {
-        return .{ .text = if (kinds[a.page] == .input) "Sequence name" else if (kinds[a.page] == .textarea) "Edit notes" else "Clip name" };
+        return .{ .text = if (kinds[a.page] == .number_field) a.frames.label else if (kinds[a.page] == .input) "Sequence name" else if (kinds[a.page] == .textarea) "Edit notes" else "Clip name" };
     }
     fn labelRect(a: App) Rect {
         const r = a.specimen();
@@ -305,9 +309,10 @@ const App = struct {
         c.typeAt(240, 85, kinds[a.page].title(), theme.ink, 32, false);
         c.text(240, 154, "Preview", theme.muted);
         const surface = Rect{ .x = 240, .y = 184, .w = @min(608, a.width - 264), .h = if (a.textPage()) a.specimen().h + 70 else if (kinds[a.page] == .tabs) 170 else if (a.disclosurePage()) a.disclosureHeight() + 44 else if (a.choicePage()) 192 else if (a.rangePage()) 128 else 80 };
-        ui.raisedFace(c, surface, 12, theme.panel, theme, 4);
+        if (theme.relief) c.shadow(surface, 12, 4, 3, theme);
+        c.rounded(surface, 12, theme.panel);
         if (!a.textPage() and !a.disclosurePage() and kinds[a.page] != .tabs) c.text(260, 214, switch (kinds[a.page]) {
-            .textarea, .input, .label, .tabs, .accordion, .collapsible => unreachable,
+            .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible => unreachable,
             .switch_control => "Show guides",
             .checkbox => "Snap to grid",
             .progress => "Exporting",
@@ -342,10 +347,13 @@ const App = struct {
             .checkbox_group => a.overlays.drawHovered(c, a.specimen(), theme, a.focus == .specimen, &a.hover),
             .slider => a.opacity.draw(c, a.specimen(), interactive_theme, a.focus == .specimen),
             .meter => a.storage.draw(c, a.specimen(), theme),
-            .textarea, .input, .label => {
+            .number_field, .textarea, .input, .label => {
                 a.fieldLabel().draw(c, a.labelRect(), theme);
-                if (a.focus == .specimen and a.keyboard_focus) halo(c, a.specimen(), 8, theme, theme.panel);
-                if (kinds[a.page] == .textarea) a.notes.draw(c, a.specimen(), theme, a.focus == .specimen) else a.field.draw(c, a.specimen(), theme, a.focus == .specimen);
+                if (a.focus == .specimen and a.keyboard_focus) {
+                    const r = a.specimen();
+                    c.rounded(.{ .x = r.x - 2, .y = r.y - 2, .w = r.w + 4, .h = r.h + 4 }, 10, theme.accent);
+                }
+                if (kinds[a.page] == .number_field) a.frames.drawHovered(c, a.specimen(), theme, a.focus == .specimen, &a.hover) else if (kinds[a.page] == .textarea) a.notes.draw(c, a.specimen(), theme, a.focus == .specimen) else a.field.draw(c, a.specimen(), theme, a.focus == .specimen);
             },
             .tabs => {
                 a.tabs.draw(c, a.specimen(), theme, a.focus == .specimen and !a.panel_focus, &a.hover);
@@ -403,10 +411,11 @@ const App = struct {
                 c.text(x, 374, label, theme.ink);
             }
         }
-        c.text(240, a.height - 38, if (kinds[a.page] == .textarea) "Enter   New line       ↑ ↓   Move caret       Tab   Leave field" else "Tab   Focus       ↑ ↓   Browse       Space   Activate", theme.muted);
+        c.text(240, a.height - 38, if (kinds[a.page] == .number_field) "↑ ↓   Step by 2       Enter   Apply       Esc   Revert" else if (kinds[a.page] == .textarea) "Enter   New line       ↑ ↓   Move caret       Tab   Leave field" else "Tab   Focus       ↑ ↓   Browse       Space   Activate", theme.muted);
     }
 
     fn click(a: *App, x: i32, y: i32) void {
+        if (kinds[a.page] == .number_field and a.focus == .specimen and !a.specimen().contains(x, y)) a.frames.commit();
         a.keyboard_focus = false;
         if (a.textPage() and a.labelRect().contains(x, y)) {
             a.focus = .specimen;
@@ -434,6 +443,9 @@ const App = struct {
                 .segmented_control => a.views.click(a.specimen(), x, y),
                 .switch_control => a.toggle.activate(),
                 .checkbox => a.checkbox.activate(),
+                .number_field => for ([_]bool{ false, true }) |up| {
+                    if (ui.NumberField.stepRect(a.specimen(), up).contains(x, y)) a.frames.adjust(up);
+                },
                 .button => if (a.button.release()) {
                     a.markers += 1;
                 },
@@ -451,6 +463,36 @@ const App = struct {
 
     fn key(a: *App, code: s.SDL_Keycode, shift: bool) void {
         a.keyboard_focus = true;
+        if (kinds[a.page] == .number_field and a.focus == .specimen) {
+            switch (code) {
+                s.SDLK_TAB => a.frames.commit(),
+                s.SDLK_RETURN, s.SDLK_KP_ENTER => {
+                    a.frames.commit();
+                    return;
+                },
+                s.SDLK_ESCAPE => {
+                    a.frames.cancel();
+                    return;
+                },
+                s.SDLK_UP, s.SDLK_DOWN => {
+                    a.frames.adjust(code == s.SDLK_UP);
+                    return;
+                },
+                s.SDLK_LEFT, s.SDLK_RIGHT => {
+                    a.frames.editor.move(code == s.SDLK_RIGHT);
+                    return;
+                },
+                s.SDLK_HOME, s.SDLK_END => {
+                    a.frames.editor.lineEdge(code == s.SDLK_END);
+                    return;
+                },
+                s.SDLK_DELETE, s.SDLK_BACKSPACE => {
+                    a.frames.editor.erase(code == s.SDLK_BACKSPACE);
+                    return;
+                },
+                else => return,
+            }
+        }
         if (a.textPage() and a.focus == .specimen and code != s.SDLK_TAB) {
             if (kinds[a.page] == .textarea) {
                 switch (code) {
@@ -594,7 +636,7 @@ const App = struct {
                 .checkbox_group => {
                     if (activate) _ = a.overlays.activate(a.overlays.cursor) else _ = a.overlays.move(!back, true);
                 },
-                .textarea, .input, .label, .tabs, .accordion, .collapsible, .progress, .badge, .slider, .meter => {},
+                .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .progress, .badge, .slider, .meter => {},
             },
         }
     }
@@ -622,7 +664,7 @@ const ExplorerAccess = struct {
     pages: [kinds.len]*access.Node,
     page: ?usize = null,
     specimen: ?*access.Node = null,
-    children: [3]*access.Node = undefined,
+    children: [4]*access.Node = undefined,
     panels: [2]?*access.Node = .{ null, null },
     tab_panel: ?*access.Node = null,
     tab_index: usize = 0,
@@ -682,14 +724,21 @@ const ExplorerAccess = struct {
         access.update(a.specimen.?, info);
         if (app.textPage()) {
             const label = app.fieldLabel();
-            const entry = ui.AccessibleNode{ .name = label.text, .role = .entry, .focused = focused, .disabled = false };
+            const numeric = kinds[app.page] == .number_field;
+            const entry = if (numeric) app.frames.node(focused) else ui.AccessibleNode{ .name = label.text, .role = .entry, .focused = focused, .disabled = false };
             if (changed) {
                 a.children[0] = access.add(a.specimen.?, label.node(), 0);
                 a.children[1] = access.add(a.specimen.?, entry, control_id + 1);
                 access.chez_label_for(a.children[0], a.children[1], true);
                 a.labelled = true;
             } else access.update(a.children[1], entry);
-            if (kinds[app.page] == .textarea) access.chez_multiline_text(a.children[1], app.notes.value().ptr, @intCast(app.notes.offset())) else access.chez_text(a.children[1], app.field.value().ptr, @intCast(app.field.offset()));
+            if (numeric) {
+                for ([_]bool{ false, true }, 0..) |up, i| {
+                    var button = app.frames.button(up).node(false);
+                    button.name = if (up) "Increase frame offset" else "Decrease frame offset";
+                    if (changed) a.children[i + 2] = access.add(a.specimen.?, button, @intCast(control_id + 2 + i)) else access.update(a.children[i + 2], button);
+                }
+            } else if (kinds[app.page] == .textarea) access.chez_multiline_text(a.children[1], app.notes.value().ptr, @intCast(app.notes.offset())) else access.chez_text(a.children[1], app.field.value().ptr, @intCast(app.field.offset()));
         }
         const count = switch (kinds[app.page]) {
             .toggle_group => app.alignment.items.len,
@@ -733,8 +782,7 @@ const ExplorerAccess = struct {
     }
     fn setValue(ptr: *anyopaque, id: c_uint, value: f64) callconv(.c) void {
         const app: *App = @ptrCast(@alignCast(ptr));
-        if (id != control_id or kinds[app.page] != .slider) return;
-        app.opacity.set(value);
+        if (id == control_id + 1 and kinds[app.page] == .number_field) app.frames.set(value) else if (id == control_id and kinds[app.page] == .slider) app.opacity.set(value) else return;
         var event = std.mem.zeroes(s.SDL_Event);
         event.type = s.SDL_EVENT_USER;
         _ = s.SDL_PushEvent(&event);
@@ -742,6 +790,7 @@ const ExplorerAccess = struct {
     fn activate(ptr: *anyopaque, id: c_uint) callconv(.c) bool {
         const app: *App = @ptrCast(@alignCast(ptr));
         if (id >= 1 and id <= kinds.len) {
+            if (kinds[app.page] == .number_field) app.frames.commit();
             app.page = id - 1;
             app.revealPage();
             app.focus = .catalog;
@@ -749,6 +798,9 @@ const ExplorerAccess = struct {
         } else if (id >= theme_id and id < theme_id + 2) {
             app.appearance.selected = id - theme_id;
             app.focus = .appearance;
+        } else if (kinds[app.page] == .number_field and (id == control_id + 2 or id == control_id + 3)) {
+            app.focus = .specimen;
+            app.frames.adjust(id == control_id + 3);
         } else if (id == control_id and app.interactive()) {
             app.focus = .specimen;
             app.key(s.SDLK_RETURN, false);
@@ -869,7 +921,8 @@ pub fn main(init: std.process.Init) !void {
             app.reduced_motion = true;
         }
         const clickable = app.pointer(app.pointer_x, app.pointer_y);
-        const cursor = if (app.textPage() and app.specimen().contains(app.pointer_x, app.pointer_y)) ibeam else if (clickable or (app.textPage() and app.labelRect().contains(app.pointer_x, app.pointer_y))) hand else s.SDL_GetDefaultCursor();
+        const edit_bounds = if (kinds[app.page] == .number_field) ui.NumberField.editRect(app.specimen()) else app.specimen();
+        const cursor = if (app.textPage() and edit_bounds.contains(app.pointer_x, app.pointer_y)) ibeam else if (clickable or (app.textPage() and app.labelRect().contains(app.pointer_x, app.pointer_y))) hand else s.SDL_GetDefaultCursor();
         if (cursor != null and cursor != last_cursor) {
             _ = s.SDL_SetCursor(cursor);
             last_cursor = cursor;
@@ -973,7 +1026,7 @@ pub fn main(init: std.process.Init) !void {
             },
             s.SDL_EVENT_QUIT => return,
             s.SDL_EVENT_TEXT_INPUT => if (editing and event.text.text != null) {
-                if (kinds[app.page] == .textarea) app.notes.insert(std.mem.span(event.text.text)) catch continue else app.field.insert(std.mem.span(event.text.text)) catch continue;
+                if (kinds[app.page] == .number_field) app.frames.insert(std.mem.span(event.text.text)) else if (kinds[app.page] == .textarea) app.notes.insert(std.mem.span(event.text.text)) catch continue else app.field.insert(std.mem.span(event.text.text)) catch continue;
                 dirty = true;
             },
             s.SDL_EVENT_KEY_DOWN => if (editing and kinds[app.page] == .textarea and (event.key.key == s.SDLK_UP or event.key.key == s.SDLK_DOWN)) {
@@ -982,6 +1035,7 @@ pub fn main(init: std.process.Init) !void {
             } else if (!event.key.repeat or ((app.textPage() or kinds[app.page] == .slider) and app.focus == .specimen and event.key.key != s.SDLK_TAB)) app.key(event.key.key, event.key.mod & s.SDL_KMOD_SHIFT != 0),
             s.SDL_EVENT_KEY_UP => app.keyUp(event.key.key),
             s.SDL_EVENT_WINDOW_FOCUS_LOST => {
+                if (kinds[app.page] == .number_field) app.frames.commit();
                 app.button.down = false;
                 app.opacity.dragging = false;
                 _ = s.SDL_CaptureMouse(false);
@@ -1002,7 +1056,10 @@ pub fn main(init: std.process.Init) !void {
                     const x: i32 = @intFromFloat(@floor(event.button.x));
                     const y: i32 = @intFromFloat(@floor(event.button.y));
                     if (app.textPage() and app.specimen().contains(x, y)) {
-                        if (kinds[app.page] == .textarea) app.notes.placeMultiline(canvas, app.specimen(), x, y) else app.field.place(canvas, app.specimen(), x);
+                        if (kinds[app.page] == .number_field) {
+                            const r = ui.NumberField.editRect(app.specimen());
+                            if (r.contains(x, y)) app.frames.editor.place(canvas, r, x);
+                        } else if (kinds[app.page] == .textarea) app.notes.placeMultiline(canvas, app.specimen(), x, y) else app.field.place(canvas, app.specimen(), x);
                     }
                     if (app.opacity.dragging) app.opacity.drag(app.specimen(), x) else app.click(x, y);
                 }

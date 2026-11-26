@@ -156,9 +156,10 @@ fn TextField(comptime capacity: usize, comptime multiline: bool) type {
             self.caret = i;
         }
         pub fn draw(self: *const Self, c: anytype, r: ui.Rect, t: ui.Theme, focused: bool) void {
-            c.rounded(r, 8, if (focused) t.accent else t.raised);
-            const inset: i32 = if (focused) 2 else 1;
-            c.rounded(.{ .x = r.x + inset, .y = r.y + inset, .w = r.w - 2 * inset, .h = r.h - 2 * inset }, 8 - inset, t.background);
+            c.rounded(r, 8, t.background);
+            self.drawContent(c, r, t, focused);
+        }
+        pub fn drawContent(self: *const Self, c: anytype, r: ui.Rect, t: ui.Theme, focused: bool) void {
             if (multiline) {
                 const width = r.w - 28;
                 const rows = visibleRows(r);

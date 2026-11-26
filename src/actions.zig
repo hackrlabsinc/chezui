@@ -3,7 +3,7 @@ const ui = @import("root.zig");
 
 pub const AccessibleNode = struct {
     name: [:0]const u8,
-    role: enum { button, toggle_button, group, radio, checkbox, slider, meter, tab_list, tab, tab_panel, label, entry },
+    role: enum { button, toggle_button, group, radio, checkbox, slider, meter, tab_list, tab, tab_panel, label, entry, spin_button },
     selected: ?bool = null,
     range: ?ui.Range = null,
     increment: f64 = 0,
@@ -34,6 +34,10 @@ pub const Button = struct {
 
     pub fn draw(self: Button, c: anytype, r: ui.Rect, theme: ui.Theme, focused: bool) void {
         paint(c, r, theme, self.label, self.disabled, self.down, focused, true);
+    }
+    pub fn drawQuiet(self: Button, c: anytype, r: ui.Rect, t: ui.Theme, hover: f32) void {
+        if (!self.disabled and hover > 0) c.rounded(r, 6, ui.blend(t.background, t.raised, hover * 0.75));
+        c.center(r, self.label, if (self.disabled) t.muted else t.ink);
     }
 };
 

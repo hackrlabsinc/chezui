@@ -55,7 +55,8 @@ static double value_step(AtkValue *obj) {
 static void set_value(AtkValue *obj, double value) {
   ChezAccessible *node = (ChezAccessible *)obj;
   if (change_value && node->attached && node->enabled &&
-      atk_object_get_role(ATK_OBJECT(obj)) == ATK_ROLE_SLIDER)
+      (atk_object_get_role(ATK_OBJECT(obj)) == ATK_ROLE_SLIDER ||
+       atk_object_get_role(ATK_OBJECT(obj)) == ATK_ROLE_SPIN_BUTTON))
     change_value(owner, node->id, value);
 }
 static void value_interface(AtkValueIface *iface) {
@@ -206,6 +207,7 @@ static AtkStateSet *states(AtkObject *obj) {
     atk_state_set_add_state(set, ATK_STATE_ENABLED);
     atk_state_set_add_state(set, ATK_STATE_SENSITIVE);
     if (actionable(obj) || atk_object_get_role(obj) == ATK_ROLE_SLIDER ||
+        atk_object_get_role(obj) == ATK_ROLE_SPIN_BUTTON ||
         atk_object_get_role(obj) == ATK_ROLE_PANEL ||
         atk_object_get_role(obj) == ATK_ROLE_ENTRY)
       atk_state_set_add_state(set, ATK_STATE_FOCUSABLE);
@@ -255,11 +257,12 @@ ChezAccessible *chez_node(ChezAccessible *parent, enum ChezRole role,
       ATK_ROLE_PUSH_BUTTON,   ATK_ROLE_TOGGLE_BUTTON, ATK_ROLE_RADIO_BUTTON,
       ATK_ROLE_CHECK_BOX,     ATK_ROLE_SLIDER,        ATK_ROLE_LEVEL_BAR,
       ATK_ROLE_PAGE_TAB_LIST, ATK_ROLE_PAGE_TAB,      ATK_ROLE_PANEL,
-      ATK_ROLE_LABEL,         ATK_ROLE_ENTRY};
+      ATK_ROLE_LABEL,         ATK_ROLE_ENTRY,         ATK_ROLE_SPIN_BUTTON};
   ChezAccessible *node = g_object_new(
-      role == CHEZ_SLIDER || role == CHEZ_METER ? chez_range_get_type()
-      : role == CHEZ_ENTRY                      ? chez_entry_get_type()
-                                                : chez_accessible_get_type(),
+      role == CHEZ_SLIDER || role == CHEZ_METER || role == CHEZ_SPIN_BUTTON
+          ? chez_range_get_type()
+      : role == CHEZ_ENTRY ? chez_entry_get_type()
+                           : chez_accessible_get_type(),
       NULL);
   node->id = id;
   atk_object_initialize(ATK_OBJECT(node), NULL);

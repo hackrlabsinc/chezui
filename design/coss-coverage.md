@@ -29,7 +29,7 @@
 - [x] [Label](https://coss.com/ui/docs/components/label.md): Renders an accessible label associated with controls.
 - [ ] [Menu](https://coss.com/ui/docs/components/menu.md): A list of actions or options revealed on demand.
 - [x] [Meter](https://coss.com/ui/docs/components/meter.md): A visual representation of a value within a known range.
-- [ ] [Number Field](https://coss.com/ui/docs/components/number-field.md): A specialized input for numeric values with increment/decrement controls.
+- [x] [Number Field](https://coss.com/ui/docs/components/number-field.md): A specialized input for numeric values with increment/decrement controls.
 - [ ] [OTP Field](https://coss.com/ui/docs/components/otp-field.md): A segmented input for one-time passwords and verification codes.
 - [ ] [Pagination](https://coss.com/ui/docs/components/pagination.md): A pagination with page navigation, next and previous links.
 - [ ] [Popover](https://coss.com/ui/docs/components/popover.md): A floating container that appears near a trigger element.

@@ -17,7 +17,8 @@ enum ChezRole {
   CHEZ_TAB,
   CHEZ_TAB_PANEL,
   CHEZ_LABEL,
-  CHEZ_ENTRY
+  CHEZ_ENTRY,
+  CHEZ_SPIN_BUTTON
 };
 
 ChezAccessible *chez_node(ChezAccessible *parent, enum ChezRole role,

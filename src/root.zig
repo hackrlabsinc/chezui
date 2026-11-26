@@ -69,6 +69,7 @@ pub const Component = enum {
     input,
     label,
     textarea,
+    number_field,
 
     pub fn title(kind: Component) [:0]const u8 {
         return switch (kind) {
@@ -87,6 +88,7 @@ pub const Component = enum {
             .input => "Input",
             .label => "Label",
             .textarea => "Textarea",
+            .number_field => "Number field",
             .checkbox => "Checkbox",
             .progress => "Progress",
             .badge => "Badge",
@@ -148,6 +150,10 @@ pub const Switch = struct {
 };
 
 pub const Button = @import("actions.zig").Button;
+pub const NumberField = @import("number_field.zig").NumberField;
+test {
+    _ = @import("number_field.zig");
+}
 pub const Input = @import("input.zig").Input;
 pub const Textarea = @import("input.zig").Textarea;
 pub const Label = @import("input.zig").Label;
