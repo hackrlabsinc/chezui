@@ -1,0 +1,39 @@
+const ui = @import("chezui");
+
+pub const Node = opaque {};
+pub const Role = enum(c_int) { application, window, group, button, toggle };
+extern fn chez_node(parent: ?*Node, role: Role, name: [*:0]const u8, id: c_uint) *Node;
+extern fn chez_remove(parent: *Node, child: *Node) void;
+extern fn chez_state(node: *Node, enabled: bool, focused: bool, pressed: bool) void;
+extern fn chez_atspi_start(root: *Node, callback: *const fn (*anyopaque, c_uint) callconv(.c) bool, context: *anyopaque) bool;
+pub extern fn chez_atspi_dispatch() void;
+extern fn chez_atspi_stop(root: *Node) void;
+
+pub const Tree = struct {
+    root: *Node,
+    window: *Node,
+    available: bool,
+
+    pub fn init(name: [:0]const u8, title: [:0]const u8, callback: *const fn (*anyopaque, c_uint) callconv(.c) bool, context: *anyopaque) Tree {
+        const root = chez_node(null, .application, name.ptr, 0);
+        return .{ .root = root, .window = chez_node(root, .window, title.ptr, 0), .available = chez_atspi_start(root, callback, context) };
+    }
+    pub fn deinit(self: Tree) void {
+        chez_atspi_stop(self.root);
+    }
+};
+
+pub fn add(parent: *Node, info: ui.AccessibleNode, id: c_uint) *Node {
+    const role: Role = switch (info.role) {
+        .button => .button,
+        .toggle_button => .toggle,
+        .group => .group,
+    };
+    const child = chez_node(parent, role, info.name.ptr, id);
+    update(child, info);
+    return child;
+}
+pub fn update(node: *Node, info: ui.AccessibleNode) void {
+    chez_state(node, !info.disabled, info.focused, info.pressed orelse false);
+}
+pub const remove = chez_remove;

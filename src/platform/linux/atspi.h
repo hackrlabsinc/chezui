@@ -1,0 +1,21 @@
+#pragma once
+#include <stdbool.h>
+
+typedef struct ChezAccessible ChezAccessible;
+typedef bool (*ChezActivate)(void *context, unsigned id);
+enum ChezRole {
+  CHEZ_APPLICATION,
+  CHEZ_WINDOW,
+  CHEZ_GROUP,
+  CHEZ_BUTTON,
+  CHEZ_TOGGLE
+};
+
+ChezAccessible *chez_node(ChezAccessible *parent, enum ChezRole role,
+                          const char *name, unsigned id);
+void chez_remove(ChezAccessible *parent, ChezAccessible *child);
+void chez_state(ChezAccessible *node, bool enabled, bool focused, bool pressed);
+bool chez_atspi_start(ChezAccessible *root, ChezActivate callback,
+                      void *context);
+void chez_atspi_dispatch(void);
+void chez_atspi_stop(ChezAccessible *root);

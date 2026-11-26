@@ -6,6 +6,9 @@ pkgs.mkShell {
     pkgs.zig
     pkgs.sdl3
     pkgs.sdl3-ttf
+    pkgs.at-spi2-core
+    pkgs.glib
+    pkgs.pkg-config
   ];
   shellHook = ''
     chezui-explore() {

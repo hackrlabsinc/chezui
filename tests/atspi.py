@@ -1,0 +1,93 @@
+"""Exercise the running explorer through the desktop accessibility bus."""
+
+import subprocess
+import time
+
+import pyatspi as spi
+from gi.repository import GLib
+
+
+def wait(check, description):
+    until = time.monotonic() + 8
+    while time.monotonic() < until:
+        while GLib.MainContext.default().iteration(False):
+            pass
+        result = check()
+        if result:
+            return result
+        time.sleep(0.02)
+    raise AssertionError(description)
+
+
+def find(parent, name):
+    return next((child for child in parent if child and child.name == name), None)
+
+
+def state(node, flag):
+    return node.getState().contains(flag)
+
+
+def activate(node):
+    action = node.queryAction()
+    assert action.getName(0) == "activate" and action.doAction(0)
+
+
+app = wait(lambda: find(spi.Registry.getDesktop(0), "ChezUI"), "application registration")
+window = wait(lambda: find(app, "Component explorer"), "window registration")
+catalog = find(window, "Components")
+assert catalog
+events = []
+
+
+def record(event):
+    events.append((event.type, event.source.name, event.detail1))
+
+
+spi.Registry.registerEventListener(record, "object:state-changed:focused", "object:state-changed:checked")
+wid = subprocess.check_output(["xdotool", "search", "--name", "ChezUI / Component explorer"], text=True).splitlines()[-1]
+subprocess.run(["xdotool", "windowfocus", "--sync", wid], check=True)
+
+
+def specimen(page, name, role):
+    activate(find(catalog, page))
+    node = wait(lambda: find(window, name), name)
+    assert node.getRole() == role, node.getRoleName()
+    return node
+
+
+button = specimen("Button", "Add marker", spi.ROLE_PUSH_BUTTON)
+activate(button)
+wait(lambda: state(button, spi.STATE_FOCUSED), "button focus")
+print("Add marker: push button, enabled, focused after AT-SPI activation")
+assert state(button, spi.STATE_ENABLED)
+
+toggle = specimen("Toggle", "Bold", spi.ROLE_TOGGLE_BUTTON)
+assert not state(toggle, spi.STATE_CHECKED)
+activate(toggle)
+wait(lambda: state(toggle, spi.STATE_FOCUSED) and state(toggle, spi.STATE_CHECKED), "Bold on")
+subprocess.run(["xdotool", "key", "space"], check=True)
+wait(lambda: not state(toggle, spi.STATE_CHECKED), "Bold off after keyboard activation")
+print("Bold: toggle button, focused, checked false → true → false")
+
+group = specimen("Toggle group", "Alignment", spi.ROLE_GROUPING)
+assert [child.name for child in group] == ["Left", "Center", "Right"]
+left, center, right = list(group)
+assert state(left, spi.STATE_CHECKED)
+activate(center)
+wait(lambda: state(center, spi.STATE_FOCUSED) and state(center, spi.STATE_CHECKED), "center selected")
+assert not state(left, spi.STATE_CHECKED)
+subprocess.run(["xdotool", "key", "Right"], check=True)
+wait(lambda: state(right, spi.STATE_FOCUSED), "arrow moves focus to Right")
+assert state(center, spi.STATE_CHECKED) and not state(right, spi.STATE_CHECKED)
+subprocess.run(["xdotool", "key", "space"], check=True)
+wait(lambda: state(right, spi.STATE_CHECKED) and not state(center, spi.STATE_CHECKED), "right selected")
+for expected in [
+    ("object:state-changed:focused", "Add marker", 1),
+    ("object:state-changed:checked", "Bold", 1),
+    ("object:state-changed:checked", "Bold", 0),
+    ("object:state-changed:focused", "Right", 1),
+    ("object:state-changed:checked", "Right", 1),
+]:
+    wait(lambda: expected in events, f"missing {expected}; received {events}")
+print("Alignment: grouping, three toggle buttons; focus and selection independently verified")
+print("PASS: external AT-SPI client received focus and checked-change events")

@@ -15,12 +15,17 @@ pub fn build(b: *std.Build) void {
     }
     app.linkSystemLibrary("SDL3_ttf", .{});
     app.addImport("chezui", ui);
+    const linux_access = b.addModule("chezui-atspi", .{ .root_source_file = b.path("src/platform/linux/bridge.zig"), .target = target, .optimize = optimize });
+    linux_access.addImport("chezui", ui);
+    app.addImport("linux_access", linux_access);
     app.addImport("sdl", headers.createModule());
     if (b.option([]const u8, "sdl-lib", "SDL3 library directory")) |dir| {
         app.addLibraryPath(.{ .cwd_relative = dir });
         app.addRPath(.{ .cwd_relative = dir });
     }
     app.linkSystemLibrary("SDL3", .{});
+    linux_access.addCSourceFile(.{ .file = b.path("src/platform/linux/atspi.c") });
+    for ([_][]const u8{ "atk", "atk-bridge-2.0", "gobject-2.0", "glib-2.0" }) |library| linux_access.linkSystemLibrary(library, .{ .use_pkg_config = .force });
     const exe = b.addExecutable(.{ .name = "chezui-explorer", .root_module = app });
     b.installArtifact(exe);
     const run = b.addRunArtifact(exe);

@@ -4,6 +4,7 @@ const ui = @import("chezui");
 const Rect = ui.Rect;
 const ShapeShader = @import("shape_shader.zig").ShapeShader;
 const kinds = std.enums.values(ui.Component);
+const access = @import("linux_access");
 
 const Canvas = struct {
     renderer: *s.SDL_Renderer,
@@ -257,6 +258,76 @@ const App = struct {
     }
 };
 
+const ExplorerAccess = struct {
+    tree: access.Tree,
+    pages: [kinds.len]*access.Node,
+    page: ?usize = null,
+    specimen: ?*access.Node = null,
+    children: [3]*access.Node = undefined,
+    theme: [2]*access.Node,
+    const control_id = 100;
+    const theme_id = 200;
+
+    fn control(name: [:0]const u8, focused: bool, pressed: ?bool) ui.AccessibleNode {
+        return .{ .name = name, .role = if (pressed != null) .toggle_button else .button, .disabled = false, .focused = focused, .pressed = pressed };
+    }
+    fn init(app: *App) ExplorerAccess {
+        const tree = access.Tree.init("ChezUI", "Component explorer", activate, app);
+        var a = ExplorerAccess{ .tree = tree, .pages = undefined, .theme = undefined };
+        const catalog = access.add(tree.window, .{ .name = "Components", .role = .group, .disabled = false, .focused = false }, 0);
+        for (kinds, 0..) |kind, i| a.pages[i] = access.add(catalog, control(kind.title(), false, i == app.page), @intCast(i + 1));
+        const appearance = access.add(tree.window, .{ .name = "Appearance", .role = .group, .disabled = false, .focused = false }, 0);
+        for (app.appearance.labels, 0..) |label, i| a.theme[i] = access.add(appearance, control(label, false, i == app.appearance.selected), @intCast(theme_id + i));
+        return a;
+    }
+    fn sync(a: *ExplorerAccess, app: *App, window_focused: bool) void {
+        const focused = window_focused and app.focus == .specimen;
+        for (kinds, 0..) |kind, i| access.update(a.pages[i], control(kind.title(), window_focused and app.focus == .catalog and i == app.page, i == app.page));
+        for (app.appearance.labels, 0..) |label, i| access.update(a.theme[i], control(label, window_focused and app.focus == .appearance and i == app.appearance.selected, i == app.appearance.selected));
+        const info: ui.AccessibleNode = switch (kinds[app.page]) {
+            .button => app.button.node(focused),
+            .toggle => app.bold.node(focused),
+            .toggle_group => app.alignment.node(),
+            .switch_control => control("Show guides", focused, app.toggle.checked),
+            .checkbox => control("Snap to grid", focused, app.checkbox.checked),
+            else => .{ .name = kinds[app.page].title(), .role = .group, .disabled = false, .focused = false },
+        };
+        if (a.page != app.page) {
+            if (a.specimen) |old| access.remove(a.tree.window, old);
+            a.page = app.page;
+            a.specimen = access.add(a.tree.window, info, control_id);
+            if (kinds[app.page] == .toggle_group) for (app.alignment.items, 0..) |_, i| {
+                a.children[i] = access.add(a.specimen.?, app.alignment.child(i, focused), @intCast(control_id + 1 + i));
+            };
+        }
+        access.update(a.specimen.?, info);
+        if (kinds[app.page] == .toggle_group) for (app.alignment.items, 0..) |_, i| {
+            access.update(a.children[i], app.alignment.child(i, focused));
+        };
+    }
+    fn activate(ptr: *anyopaque, id: c_uint) callconv(.c) bool {
+        const app: *App = @ptrCast(@alignCast(ptr));
+        if (id >= 1 and id <= kinds.len) {
+            app.page = id - 1;
+            app.focus = .catalog;
+            app.button.down = false;
+        } else if (id >= theme_id and id < theme_id + 2) {
+            app.appearance.selected = id - theme_id;
+            app.focus = .appearance;
+        } else if (id == control_id and app.interactive()) {
+            app.focus = .specimen;
+            app.key(s.SDLK_RETURN, false);
+            app.keyUp(s.SDLK_RETURN);
+        } else if (kinds[app.page] == .toggle_group and id > control_id and id <= control_id + app.alignment.items.len) {
+            app.focus = .specimen;
+            app.alignment.activate(id - control_id - 1);
+        } else return false;
+        var event = std.mem.zeroes(s.SDL_Event);
+        event.type = s.SDL_EVENT_USER;
+        return s.SDL_PushEvent(&event);
+    }
+};
+
 pub fn main(init: std.process.Init) !void {
     const args = try init.minimal.args.toSlice(init.arena.allocator());
     if (!s.SDL_Init(s.SDL_INIT_VIDEO)) return sdlError();
@@ -304,6 +375,8 @@ pub fn main(init: std.process.Init) !void {
         }
         return;
     }
+    var accessibility: ?ExplorerAccess = if (capture) null else ExplorerAccess.init(&app);
+    defer if (accessibility) |*a| a.tree.deinit();
     while (true) {
         var pw: c_int = 0;
         var ph: c_int = 0;
@@ -326,8 +399,14 @@ pub fn main(init: std.process.Init) !void {
             return;
         }
         if (!s.SDL_RenderPresent(renderer)) return sdlError();
+        if (accessibility) |*a| a.sync(&app, s.SDL_GetWindowFlags(window) & s.SDL_WINDOW_INPUT_FOCUS != 0);
         var event: s.SDL_Event = undefined;
-        if (!s.SDL_WaitEvent(&event)) return sdlError();
+        if (accessibility == null or !accessibility.?.tree.available) {
+            if (!s.SDL_WaitEvent(&event)) return sdlError();
+        } else while (true) {
+            access.chez_atspi_dispatch();
+            if (s.SDL_WaitEventTimeout(&event, 32)) break;
+        }
         switch (event.type) {
             s.SDL_EVENT_QUIT => return,
             s.SDL_EVENT_KEY_DOWN => if (!event.key.repeat) app.key(event.key.key, event.key.mod & s.SDL_KMOD_SHIFT != 0),

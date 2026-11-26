@@ -23,6 +23,7 @@ From the repository root:
 | `nix run .#dev` | Launch the explorer from source |
 | `nix run .#build` | Build into `zig-out` |
 | `nix run .#test` | Run library tests |
+| `nix run .#test-atspi` | Launch the explorer on an isolated X display and check focus, activation, and state changes with a separate Linux AT-SPI client |
 | `nix run .#fmt` / `.#fmt-check` | Format or check Zig and Nix files |
 | `nix run .#check` | Check formatting, test, and render each component headlessly |
 | `nix flake check` | Build and verify the package in the Nix sandbox |
@@ -30,6 +31,8 @@ From the repository root:
 Select a component in the sidebar to try it. Tab and Shift+Tab move focus between the catalog, the specimen, and the theme selector. Arrow keys change selections; Space or Enter activates the focused control.
 
 The explorer ships Inter under the SIL Open Font License. Set `CHEZUI_FONT=/path/to/font.ttf` to use another face. Library callers pass a `chezui.Theme` value to each control and own the text backend.
+
+Linux applications can import `chezui-atspi` alongside `chezui`. Register one `Tree` for the application, add controls with their `AccessibleNode` values and stable action IDs, and call `update` when their focus or state changes. `remove` invalidates a removed subtree. Dispatch accessibility requests on the UI thread. The explorer verifies this path for Button, Toggle, and Toggle Group. Building the Linux adapter requires `pkg-config` and the GLib, ATK, and ATK bridge development files. A desktop accessibility bus is required for assistive technology to discover the app; `NO_AT_BRIDGE=1` explicitly disables the bridge.
 
 Capture the actual rendered frame with `nix run .#dev -- --capture preview.png 760 460` (append `light` for the light theme). `design/previews/` contains compact and portrait captures. The SDL GPU backend uses a signed-distance fragment shader for rounded edges. When the GPU backend is unavailable, the explorer uses SDL's default renderer. Rebuild the checked-in SPIR-V after shader edits with `glslc src/explorer/shaders/rounded.frag -o src/explorer/shaders/rounded.spv`.
 

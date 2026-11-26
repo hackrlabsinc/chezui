@@ -1,0 +1,169 @@
+#include "atspi.h"
+#include <atk-bridge.h>
+#include <atk/atk.h>
+
+struct ChezAccessible {
+  AtkObject base;
+  GPtrArray *children;
+  unsigned id;
+  bool enabled, focused, pressed, attached;
+};
+typedef AtkObjectClass ChezAccessibleClass;
+static ChezAccessible *application;
+static ChezActivate activate;
+static void *owner;
+static void action_interface(AtkActionIface *iface);
+G_DEFINE_TYPE_WITH_CODE(ChezAccessible, chez_accessible, ATK_TYPE_OBJECT,
+                        G_IMPLEMENT_INTERFACE(ATK_TYPE_ACTION,
+                                              action_interface))
+
+static bool actionable(AtkObject *obj) {
+  AtkRole role = atk_object_get_role(obj);
+  return role == ATK_ROLE_PUSH_BUTTON || role == ATK_ROLE_TOGGLE_BUTTON;
+}
+static gint action_count(AtkAction *obj) {
+  return actionable(ATK_OBJECT(obj)) ? 1 : 0;
+}
+static const gchar *action_name(AtkAction *obj, gint i) {
+  return i == 0 && action_count(obj) ? "activate" : NULL;
+}
+static gboolean perform(AtkAction *obj, gint i) {
+  ChezAccessible *node = (ChezAccessible *)obj;
+  return action_name(obj, i) && activate && node->enabled && node->attached &&
+         activate(owner, node->id);
+}
+static void action_interface(AtkActionIface *iface) {
+  iface->get_n_actions = action_count;
+  iface->get_name = action_name;
+  iface->do_action = perform;
+}
+static gint child_count(AtkObject *obj) {
+  return ((ChezAccessible *)obj)->children->len;
+}
+static AtkObject *child_at(AtkObject *obj, gint i) {
+  GPtrArray *children = ((ChezAccessible *)obj)->children;
+  return i >= 0 && (guint)i < children->len ? g_object_ref(children->pdata[i])
+                                            : NULL;
+}
+static gint index_in_parent(AtkObject *obj) {
+  ChezAccessible *parent = (ChezAccessible *)atk_object_get_parent(obj);
+  guint index;
+  return parent && g_ptr_array_find(parent->children, obj, &index) ? (gint)index
+                                                                   : -1;
+}
+static AtkStateSet *states(AtkObject *obj) {
+  ChezAccessible *node = (ChezAccessible *)obj;
+  AtkStateSet *set = atk_state_set_new();
+  if (!node->attached) {
+    atk_state_set_add_state(set, ATK_STATE_DEFUNCT);
+    return set;
+  }
+  atk_state_set_add_state(set, ATK_STATE_VISIBLE);
+  atk_state_set_add_state(set, ATK_STATE_SHOWING);
+  if (node->enabled) {
+    atk_state_set_add_state(set, ATK_STATE_ENABLED);
+    atk_state_set_add_state(set, ATK_STATE_SENSITIVE);
+    if (actionable(obj))
+      atk_state_set_add_state(set, ATK_STATE_FOCUSABLE);
+  }
+  if (node->focused)
+    atk_state_set_add_state(set, ATK_STATE_FOCUSED);
+  if (atk_object_get_role(obj) == ATK_ROLE_TOGGLE_BUTTON)
+    atk_state_set_add_state(set, ATK_STATE_CHECKABLE);
+  if (node->pressed)
+    atk_state_set_add_state(set, ATK_STATE_CHECKED);
+  return set;
+}
+static void finalize(GObject *obj) {
+  g_ptr_array_unref(((ChezAccessible *)obj)->children);
+  G_OBJECT_CLASS(chez_accessible_parent_class)->finalize(obj);
+}
+static void chez_accessible_class_init(ChezAccessibleClass *klass) {
+  klass->get_n_children = child_count;
+  klass->ref_child = child_at;
+  klass->get_index_in_parent = index_in_parent;
+  klass->ref_state_set = states;
+  G_OBJECT_CLASS(klass)->finalize = finalize;
+}
+static void chez_accessible_init(ChezAccessible *node) {
+  node->children = g_ptr_array_new_with_free_func(g_object_unref);
+  node->enabled = node->attached = true;
+}
+ChezAccessible *chez_node(ChezAccessible *parent, enum ChezRole role,
+                          const char *name, unsigned id) {
+  static const AtkRole roles[] = {ATK_ROLE_APPLICATION, ATK_ROLE_FRAME,
+                                  ATK_ROLE_GROUPING, ATK_ROLE_PUSH_BUTTON,
+                                  ATK_ROLE_TOGGLE_BUTTON};
+  ChezAccessible *node = g_object_new(chez_accessible_get_type(), NULL);
+  node->id = id;
+  atk_object_initialize(ATK_OBJECT(node), NULL);
+  atk_object_set_role(ATK_OBJECT(node), roles[role]);
+  atk_object_set_name(ATK_OBJECT(node), name);
+  if (parent) {
+    atk_object_set_parent(ATK_OBJECT(node), ATK_OBJECT(parent));
+    g_ptr_array_add(parent->children, node);
+    g_signal_emit_by_name(parent, "children-changed::add",
+                          parent->children->len - 1, node);
+  }
+  return node;
+}
+void chez_remove(ChezAccessible *parent, ChezAccessible *node) {
+  while (node->children->len)
+    chez_remove(node,
+                g_ptr_array_index(node->children, node->children->len - 1));
+  gint index = index_in_parent(ATK_OBJECT(node));
+  if (index < 0)
+    return;
+  g_ptr_array_steal_index(parent->children, index);
+  node->attached = false;
+  g_signal_emit_by_name(parent, "children-changed::remove", index, node);
+  atk_object_set_parent(ATK_OBJECT(node), NULL);
+  atk_object_notify_state_change(ATK_OBJECT(node), ATK_STATE_DEFUNCT, TRUE);
+  g_object_unref(node);
+}
+void chez_state(ChezAccessible *node, bool enabled, bool focused,
+                bool pressed) {
+  if (node->enabled != enabled) {
+    node->enabled = enabled;
+    atk_object_notify_state_change(ATK_OBJECT(node), ATK_STATE_ENABLED,
+                                   enabled);
+    atk_object_notify_state_change(ATK_OBJECT(node), ATK_STATE_SENSITIVE,
+                                   enabled);
+    atk_object_notify_state_change(ATK_OBJECT(node), ATK_STATE_FOCUSABLE,
+                                   enabled && actionable(ATK_OBJECT(node)));
+  }
+  if (node->focused != focused) {
+    node->focused = focused;
+    atk_object_notify_state_change(ATK_OBJECT(node), ATK_STATE_FOCUSED,
+                                   focused);
+  }
+  if (node->pressed != pressed) {
+    node->pressed = pressed;
+    atk_object_notify_state_change(ATK_OBJECT(node), ATK_STATE_CHECKED,
+                                   pressed);
+  }
+}
+static AtkObject *get_root(void) { return ATK_OBJECT(application); }
+static const gchar *toolkit(void) { return "ChezUI"; }
+static const gchar *version(void) { return "0.1"; }
+bool chez_atspi_start(ChezAccessible *root, ChezActivate callback,
+                      void *context) {
+  application = root;
+  activate = callback;
+  owner = context;
+  AtkUtilClass *util = g_type_class_ref(ATK_TYPE_UTIL);
+  util->get_root = get_root;
+  util->get_toolkit_name = toolkit;
+  util->get_toolkit_version = version;
+  return atk_bridge_adaptor_init(NULL, NULL) == 0;
+}
+void chez_atspi_dispatch(void) {
+  for (int i = 0; i < 32 && g_main_context_iteration(NULL, FALSE); ++i) {
+  }
+}
+void chez_atspi_stop(ChezAccessible *root) {
+  activate = NULL;
+  atk_bridge_adaptor_cleanup();
+  application = NULL;
+  g_object_unref(root);
+}
