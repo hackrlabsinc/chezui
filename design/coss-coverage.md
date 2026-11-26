@@ -46,7 +46,7 @@
 - [ ] [Spinner](https://coss.com/ui/docs/components/spinner.md): An indicator that can be used to show a loading state.
 - [x] [Switch](https://coss.com/ui/docs/components/switch.md): A toggle control for binary on/off states.
 - [ ] [Table](https://coss.com/ui/docs/components/table.md): A structured data display component with rows and columns.
-- [ ] [Tabs](https://coss.com/ui/docs/components/tabs.md): A navigation component for switching between different views or content panels.
+- [x] [Tabs](https://coss.com/ui/docs/components/tabs.md): A navigation component for switching between different views or content panels.
 - [ ] [Textarea](https://coss.com/ui/docs/components/textarea.md): A multi-line text input for longer content.
 - [ ] [Toast](https://coss.com/ui/docs/components/toast.md): A temporary notification message that appears and disappears automatically.
 - [x] [Toggle](https://coss.com/ui/docs/components/toggle.md): A button that switches between two states.

@@ -96,6 +96,9 @@ const App = struct {
     quality: ui.RadioGroup = .{ .name = "Playback quality", .options = &.{} },
     overlays: ui.CheckboxGroup = .{ .name = "Viewer overlays", .options = &.{} },
     markers: usize = 0,
+    first_row: usize = 0,
+    tabs: ui.Tabs = ui.Tabs.init("Clip inspector", &.{ .{ .label = "Video" }, .{ .label = "Audio" }, .{ .label = "Metadata" } }) catch unreachable,
+    panel_focus: bool = false,
     export_sections: [2]ui.Collapsible = .{ .{ .label = "Video" }, .{ .label = "Audio" } },
     clip_details: [1]ui.Collapsible = .{.{ .label = "Clip metadata" }},
     header_index: usize = 0,
@@ -109,17 +112,20 @@ const App = struct {
     pointer_y: i32 = -1,
     reduced_motion: bool = false,
 
+    const panel_titles = [_][:0]const u8{ "Frame size", "Sample rate", "Source file" };
+    const panel_values = [_][:0]const u8{ "3840 × 2160", "48,000 Hz", "interview-01.mov" };
     fn pointer(a: *App, x: i32, y: i32) bool {
         a.pointer_x = x;
         a.pointer_y = y;
         a.hovered = switch (kinds[a.page]) {
+            .tabs => a.tabs.hit(a.specimen(), x, y),
             .accordion, .collapsible => a.hitDisclosure(x, y),
             .radio_group => a.quality.hit(a.specimen(), x, y),
             .checkbox_group => a.overlays.hit(a.specimen(), x, y),
             else => if (a.interactive() and a.specimen().contains(x, y)) 0 else null,
         };
         if (a.hovered != null or a.themeRect().contains(x, y)) return true;
-        for (0..kinds.len) |i| if (row(i).contains(x, y)) return true;
+        for (0..kinds.len) |i| if (a.row(i).contains(x, y)) return true;
         return false;
     }
     fn animate(a: *App, elapsed_ms: u64) bool {
@@ -189,11 +195,21 @@ const App = struct {
         return h;
     }
 
-    fn row(i: usize) Rect {
-        return .{ .x = 16, .y = 120 + @as(i32, @intCast(i)) * 40, .w = 184, .h = 36 };
+    fn capacity(a: App) usize {
+        return @min(kinds.len, @as(usize, @intCast(@max(1, @divFloor(a.height - 120, 40)))));
+    }
+    fn revealPage(a: *App) void {
+        a.first_row = @min(a.first_row, kinds.len - a.capacity());
+        if (a.page < a.first_row) a.first_row = a.page;
+        if (a.page >= a.first_row + a.capacity()) a.first_row = a.page + 1 - a.capacity();
+    }
+    fn row(a: App, i: usize) Rect {
+        if (i < a.first_row or i >= a.first_row + a.capacity()) return .{ .x = 0, .y = 0, .w = 0, .h = 0 };
+        return .{ .x = 16, .y = 120 + @as(i32, @intCast(i - a.first_row)) * 40, .w = 184, .h = 36 };
     }
 
     fn specimen(a: App) Rect {
+        if (kinds[a.page] == .tabs) return .{ .x = 256, .y = 202, .w = @min(576, a.width - 296), .h = 44 };
         if (a.disclosurePage()) {
             var r = a.layout(0);
             r.h = a.disclosureHeight();
@@ -209,14 +225,14 @@ const App = struct {
             .badge => 76,
             .button, .toggle => 118,
             .toggle_group => 212,
-            .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
+            .tabs, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
         };
         const h: i32 = switch (kinds[a.page]) {
             .switch_control, .checkbox => 24,
             .progress => 8,
             .badge => 28,
             .segmented_control, .button, .toggle, .toggle_group => 38,
-            .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
+            .tabs, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
         };
         return .{ .x = @min(a.width - 48, 824) - w, .y = 224 - @divTrunc(h, 2), .w = w, .h = h };
     }
@@ -236,18 +252,19 @@ const App = struct {
         a.appearance.draw(c, a.themeRect(), theme);
         c.text(24, 87, "Components", theme.muted);
         for (kinds, 0..) |kind, i| {
-            const r = row(i);
+            const r = a.row(i);
+            if (r.h == 0) continue;
             if (i == a.page) c.rounded(r, 8, theme.raised) else if (r.contains(a.pointer_x, a.pointer_y)) c.rounded(r, 8, ui.blend(theme.panel, theme.raised, 0.5));
             c.text(r.x + 12, r.y + 8, kind.title(), theme.ink);
         }
         c.text(240, 22, "Component explorer", theme.muted);
         c.typeAt(240, 85, kinds[a.page].title(), theme.ink, 32, false);
         c.text(240, 154, "Preview", theme.muted);
-        const surface = Rect{ .x = 240, .y = 184, .w = @min(608, a.width - 264), .h = if (a.disclosurePage()) a.disclosureHeight() + 44 else if (a.choicePage()) 192 else if (a.rangePage()) 128 else 80 };
+        const surface = Rect{ .x = 240, .y = 184, .w = @min(608, a.width - 264), .h = if (kinds[a.page] == .tabs) 170 else if (a.disclosurePage()) a.disclosureHeight() + 44 else if (a.choicePage()) 192 else if (a.rangePage()) 128 else 80 };
         c.shadow(surface, 12, 4, 3, theme);
         c.rounded(surface, 12, theme.panel);
-        if (!a.disclosurePage()) c.text(260, 214, switch (kinds[a.page]) {
-            .accordion, .collapsible => unreachable,
+        if (!a.disclosurePage() and kinds[a.page] != .tabs) c.text(260, 214, switch (kinds[a.page]) {
+            .tabs, .accordion, .collapsible => unreachable,
             .switch_control => "Show guides",
             .checkbox => "Snap to grid",
             .progress => "Exporting",
@@ -277,6 +294,16 @@ const App = struct {
             .checkbox_group => a.overlays.drawHovered(c, a.specimen(), theme, a.focus == .specimen, &a.hover),
             .slider => a.opacity.draw(c, a.specimen(), interactive_theme, a.focus == .specimen),
             .meter => a.storage.draw(c, a.specimen(), theme),
+            .tabs => {
+                a.tabs.draw(c, a.specimen(), theme, a.focus == .specimen and !a.panel_focus, &a.hover);
+                if (a.focus == .specimen and a.panel_focus) {
+                    const r = a.specimen();
+                    c.rounded(.{ .x = r.x, .y = 258, .w = r.w, .h = 80 }, 8, theme.accent);
+                    c.rounded(.{ .x = r.x + 2, .y = 260, .w = r.w - 4, .h = 76 }, 6, theme.panel);
+                }
+                c.text(270, 266, panel_titles[a.tabs.selected], theme.muted);
+                c.typeAt(270, 289, panel_values[a.tabs.selected], theme.ink, 24, false);
+            },
             .accordion, .collapsible => for (a.sections(), 0..) |section, i| {
                 const focused = a.focus == .specimen and a.header_index == i;
                 section.draw(c, a.layout(i), theme, focused and !a.in_body, a.hover[i]);
@@ -297,12 +324,12 @@ const App = struct {
             c.text(surface.x + surface.w - 58, 283, "100%", theme.muted);
         }
         const focused = switch (a.focus) {
-            .catalog => row(a.page),
+            .catalog => a.row(a.page),
             .appearance => a.themeRect(),
             .specimen => a.specimen(),
         };
         c.color(theme.ink);
-        if (!((a.disclosurePage() or a.actionPage() or a.choicePage() or a.rangePage()) and a.focus == .specimen)) _ = s.SDL_RenderRect(c.renderer, &Canvas.rect(.{ .x = focused.x - 3, .y = focused.y - 3, .w = focused.w + 6, .h = focused.h + 6 }));
+        if (focused.h > 0 and !((kinds[a.page] == .tabs or a.disclosurePage() or a.actionPage() or a.choicePage() or a.rangePage()) and a.focus == .specimen)) _ = s.SDL_RenderRect(c.renderer, &Canvas.rect(.{ .x = focused.x - 3, .y = focused.y - 3, .w = focused.w + 6, .h = focused.h + 6 }));
         if (a.actionPage() and a.height >= 580) {
             c.text(240, 298, "States", theme.muted);
             for ([_][:0]const u8{ "Default", "Focused", "Pressed", "Disabled" }, 0..) |label, i| {
@@ -325,7 +352,7 @@ const App = struct {
 
     fn click(a: *App, x: i32, y: i32) void {
         for (kinds, 0..) |_, i| {
-            if (row(i).contains(x, y)) {
+            if (a.row(i).contains(x, y)) {
                 a.page = i;
                 a.focus = .catalog;
                 return;
@@ -351,6 +378,10 @@ const App = struct {
                 },
                 .toggle => a.bold.activate(),
                 .toggle_group => a.alignment.click(a.specimen(), x, y),
+                .tabs => if (a.tabs.hit(a.specimen(), x, y)) |i| {
+                    _ = a.tabs.select(i);
+                    a.panel_focus = false;
+                },
                 .progress, .badge => {},
                 .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => {},
             }
@@ -358,6 +389,23 @@ const App = struct {
     }
 
     fn key(a: *App, code: s.SDL_Keycode, shift: bool) void {
+        if (kinds[a.page] == .tabs and a.focus == .specimen) {
+            if (code == s.SDLK_TAB and a.panel_focus == shift) {
+                a.panel_focus = !shift;
+                return;
+            }
+            if (!a.panel_focus) switch (code) {
+                s.SDLK_RIGHT, s.SDLK_LEFT => {
+                    a.tabs.move(code == s.SDLK_RIGHT);
+                    return;
+                },
+                s.SDLK_HOME, s.SDLK_END => {
+                    a.tabs.edge(code == s.SDLK_END);
+                    return;
+                },
+                else => {},
+            };
+        }
         if (a.disclosurePage() and a.focus == .specimen) {
             const i = a.header_index;
             const sections_list = a.sections();
@@ -410,6 +458,7 @@ const App = struct {
             if (kinds[a.page] == .checkbox_group and a.focus == .specimen and a.overlays.move(!shift, false)) return;
             a.focus = @fromBackingInt(@intCast((@as(usize, @backingInt(a.focus)) + (if (shift) @as(usize, 2) else 1)) % 3));
             if (a.focus == .specimen and !a.interactive()) a.focus = if (shift) .catalog else .appearance;
+            if (kinds[a.page] == .tabs and a.focus == .specimen) a.panel_focus = shift;
             if (a.disclosurePage() and a.focus == .specimen) {
                 a.header_index = if (shift) a.sections().len - 1 else 0;
                 a.in_body = shift and a.sections()[a.header_index].expanded;
@@ -440,12 +489,14 @@ const App = struct {
         switch (a.focus) {
             .catalog => if (activate) {
                 if (a.interactive()) {
+                    a.panel_focus = false;
                     a.focus = .specimen;
                     a.header_index = 0;
                     a.in_body = false;
                 }
             } else {
                 a.page = (a.page + (if (back) kinds.len - 1 else @as(usize, 1))) % kinds.len;
+                a.revealPage();
             },
             .appearance => a.appearance.move(!back),
             .specimen => switch (kinds[a.page]) {
@@ -461,7 +512,7 @@ const App = struct {
                 .checkbox_group => {
                     if (activate) _ = a.overlays.activate(a.overlays.cursor) else _ = a.overlays.move(!back, true);
                 },
-                .accordion, .collapsible, .progress, .badge, .slider, .meter => {},
+                .tabs, .accordion, .collapsible, .progress, .badge, .slider, .meter => {},
             },
         }
     }
@@ -491,6 +542,8 @@ const ExplorerAccess = struct {
     specimen: ?*access.Node = null,
     children: [3]*access.Node = undefined,
     panels: [2]?*access.Node = .{ null, null },
+    tab_panel: ?*access.Node = null,
+    tab_index: usize = 0,
     theme: [2]*access.Node,
     const control_id = 100;
     const theme_id = 200;
@@ -519,12 +572,20 @@ const ExplorerAccess = struct {
             .radio_group => app.quality.node(),
             .checkbox_group => app.overlays.node(),
             .slider => app.opacity.node(focused),
+            .tabs => .{ .name = app.tabs.name, .role = .tab_list, .disabled = false, .focused = false },
             .meter => app.storage.node(),
             .switch_control => control("Show guides", focused, app.toggle.checked),
             .checkbox => control("Snap to grid", focused, app.checkbox.checked),
             else => .{ .name = kinds[app.page].title(), .role = .group, .disabled = false, .focused = false },
         };
         const changed = a.page != app.page;
+        if (a.tab_panel) |panel| {
+            if (changed or a.tab_index != app.tabs.selected) {
+                access.chez_tab_panel(a.children[a.tab_index], panel, false);
+                access.remove(a.tree.window, panel);
+                a.tab_panel = null;
+            }
+        }
         if (changed) {
             if (a.specimen) |old| access.remove(a.tree.window, old);
             a.panels = .{ null, null };
@@ -537,6 +598,7 @@ const ExplorerAccess = struct {
             .radio_group => app.quality.options.len,
             .checkbox_group => app.overlays.options.len,
             .accordion, .collapsible => app.sections().len,
+            .tabs => app.tabs.items.len,
             else => 0,
         };
         for (0..count) |i| {
@@ -545,6 +607,7 @@ const ExplorerAccess = struct {
                 .radio_group => app.quality.child(i, focused),
                 .checkbox_group => app.overlays.child(i, focused),
                 .accordion, .collapsible => app.sections()[i].node(focused and app.header_index == i and !app.in_body),
+                .tabs => app.tabs.tabNode(i, focused and !app.panel_focus),
                 else => unreachable,
             };
             if (changed) a.children[i] = access.add(a.specimen.?, child, @intCast(control_id + 1 + i)) else access.update(a.children[i], child);
@@ -556,6 +619,17 @@ const ExplorerAccess = struct {
                     access.remove(a.children[i], panel);
                     a.panels[i] = null;
                 }
+            }
+        }
+        if (kinds[app.page] == .tabs) {
+            const i = app.tabs.selected;
+            const info_panel = ui.AccessibleNode{ .role = .tab_panel, .name = app.tabs.items[i].label, .disabled = false, .focused = focused and app.panel_focus };
+            if (a.tab_panel) |panel| access.update(panel, info_panel) else {
+                const panel = access.add(a.tree.window, info_panel, 0);
+                a.tab_panel = panel;
+                a.tab_index = i;
+                access.chez_tab_panel(a.children[i], panel, true);
+                for ([_][:0]const u8{ App.panel_titles[i], App.panel_values[i] }) |text| _ = access.add(panel, .{ .name = text, .role = .label, .disabled = false, .focused = false }, 0);
             }
         }
     }
@@ -571,6 +645,7 @@ const ExplorerAccess = struct {
         const app: *App = @ptrCast(@alignCast(ptr));
         if (id >= 1 and id <= kinds.len) {
             app.page = id - 1;
+            app.revealPage();
             app.focus = .catalog;
             app.button.down = false;
         } else if (id >= theme_id and id < theme_id + 2) {
@@ -588,6 +663,10 @@ const ExplorerAccess = struct {
             const applied = if (kinds[app.page] == .radio_group) app.quality.activate(i) else app.overlays.activate(i);
             if (!applied) return false;
             app.focus = .specimen;
+        } else if (kinds[app.page] == .tabs and id > control_id) {
+            if (!app.tabs.select(id - control_id - 1)) return false;
+            app.focus = .specimen;
+            app.panel_focus = false;
         } else if (app.disclosurePage() and id > control_id) {
             const body = id >= control_id + 10;
             const i = id - control_id - if (body) @as(c_uint, 10) else 1;
@@ -672,7 +751,11 @@ pub fn main(init: std.process.Init) !void {
             if (canvas.density != 1 and canvas.density != 2) return error.InvalidCaptureDensity;
         }
         app.width = @intFromFloat(@as(f32, @floatFromInt(pw)) / canvas.density);
-        app.height = @intFromFloat(@as(f32, @floatFromInt(ph)) / canvas.density);
+        const height: i32 = @intFromFloat(@as(f32, @floatFromInt(ph)) / canvas.density);
+        if (app.height != height or capture) {
+            app.height = height;
+            app.revealPage();
+        }
         _ = s.SDL_SetRenderScale(renderer, canvas.density, canvas.density);
         if (capture and args.len >= 6 and std.mem.eql(u8, args[5], "light")) app.appearance.selected = 1;
         if (capture and args.len >= 9 and std.mem.eql(u8, args[8], "hover")) {
@@ -687,13 +770,19 @@ pub fn main(init: std.process.Init) !void {
             last_hand = clickable;
         }
         const hover_row: ?usize = for (0..kinds.len) |i| {
-            if (App.row(i).contains(app.pointer_x, app.pointer_y)) break i;
+            if (app.row(i).contains(app.pointer_x, app.pointer_y)) break i;
         } else null;
         dirty = dirty or hover_row != last_row;
         last_row = hover_row;
         const now = s.SDL_GetTicks();
         const before = app.hover;
         var animating = app.animate(now - previous);
+        if (kinds[app.page] == .tabs) {
+            const old = app.tabs.indicator.value;
+            const moving = app.tabs.advance(now - previous, app.reduced_motion or capture);
+            dirty = dirty or old != app.tabs.indicator.value;
+            animating = animating or moving;
+        }
         if (app.disclosurePage()) {
             const sections_list: []ui.Collapsible = if (kinds[app.page] == .accordion) &app.export_sections else &app.clip_details;
             for (sections_list) |*section| {
@@ -737,6 +826,11 @@ pub fn main(init: std.process.Init) !void {
             else => false,
         };
         switch (event.type) {
+            s.SDL_EVENT_MOUSE_WHEEL => if (app.pointer_x >= 0 and app.pointer_x < 212 and event.wheel.y != 0) {
+                const old = app.first_row;
+                app.first_row = if (event.wheel.y > 0) old -| 1 else @min(old + 1, kinds.len - app.capacity());
+                dirty = dirty or old != app.first_row;
+            },
             s.SDL_EVENT_MOUSE_MOTION => if (s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
                 _ = app.pointer(@intFromFloat(@floor(event.motion.x)), @intFromFloat(@floor(event.motion.y)));
                 if (kinds[app.page] == .slider) {

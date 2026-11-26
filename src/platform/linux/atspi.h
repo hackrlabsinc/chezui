@@ -12,7 +12,11 @@ enum ChezRole {
   CHEZ_RADIO,
   CHEZ_CHECKBOX,
   CHEZ_SLIDER,
-  CHEZ_METER
+  CHEZ_METER,
+  CHEZ_TAB_LIST,
+  CHEZ_TAB,
+  CHEZ_TAB_PANEL,
+  CHEZ_LABEL
 };
 
 ChezAccessible *chez_node(ChezAccessible *parent, enum ChezRole role,
@@ -20,6 +24,8 @@ ChezAccessible *chez_node(ChezAccessible *parent, enum ChezRole role,
 void chez_remove(ChezAccessible *parent, ChezAccessible *child);
 void chez_state(ChezAccessible *node, bool enabled, bool focused, bool pressed);
 void chez_expanded(ChezAccessible *node, bool expanded);
+void chez_selected(ChezAccessible *node, bool selected);
+void chez_tab_panel(ChezAccessible *tab, ChezAccessible *panel, bool link);
 void chez_value(ChezAccessible *node, double min, double max, double current,
                 double increment);
 void chez_value_handler(void (*handler)(void *, unsigned, double));

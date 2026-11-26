@@ -8,6 +8,7 @@ struct ChezAccessible {
   unsigned id;
   bool enabled, focused, pressed, attached;
   bool expandable, expanded;
+  bool selected;
 };
 typedef AtkObjectClass ChezAccessibleClass;
 static ChezAccessible *application;
@@ -25,7 +26,8 @@ G_DEFINE_TYPE_WITH_CODE(ChezAccessible, chez_accessible, ATK_TYPE_OBJECT,
 static bool actionable(AtkObject *obj) {
   AtkRole role = atk_object_get_role(obj);
   return role == ATK_ROLE_PUSH_BUTTON || role == ATK_ROLE_TOGGLE_BUTTON ||
-         role == ATK_ROLE_RADIO_BUTTON || role == ATK_ROLE_CHECK_BOX;
+         role == ATK_ROLE_RADIO_BUTTON || role == ATK_ROLE_CHECK_BOX ||
+         role == ATK_ROLE_PAGE_TAB;
 }
 typedef struct {
   ChezAccessible base;
@@ -118,7 +120,8 @@ static AtkStateSet *states(AtkObject *obj) {
   if (node->enabled) {
     atk_state_set_add_state(set, ATK_STATE_ENABLED);
     atk_state_set_add_state(set, ATK_STATE_SENSITIVE);
-    if (actionable(obj) || atk_object_get_role(obj) == ATK_ROLE_SLIDER)
+    if (actionable(obj) || atk_object_get_role(obj) == ATK_ROLE_SLIDER ||
+        atk_object_get_role(obj) == ATK_ROLE_PANEL)
       atk_state_set_add_state(set, ATK_STATE_FOCUSABLE);
   }
   if (node->focused)
@@ -127,7 +130,12 @@ static AtkStateSet *states(AtkObject *obj) {
     atk_state_set_add_state(set, ATK_STATE_EXPANDABLE);
   if (node->expanded)
     atk_state_set_add_state(set, ATK_STATE_EXPANDED);
-  if (actionable(obj) && atk_object_get_role(obj) != ATK_ROLE_PUSH_BUTTON)
+  if (atk_object_get_role(obj) == ATK_ROLE_PAGE_TAB)
+    atk_state_set_add_state(set, ATK_STATE_SELECTABLE);
+  if (node->selected)
+    atk_state_set_add_state(set, ATK_STATE_SELECTED);
+  if (actionable(obj) && atk_object_get_role(obj) != ATK_ROLE_PUSH_BUTTON &&
+      atk_object_get_role(obj) != ATK_ROLE_PAGE_TAB)
     atk_state_set_add_state(set, ATK_STATE_CHECKABLE);
   if (node->pressed)
     atk_state_set_add_state(set, ATK_STATE_CHECKED);
@@ -151,9 +159,11 @@ static void chez_accessible_init(ChezAccessible *node) {
 ChezAccessible *chez_node(ChezAccessible *parent, enum ChezRole role,
                           const char *name, unsigned id) {
   static const AtkRole roles[] = {
-      ATK_ROLE_APPLICATION, ATK_ROLE_FRAME,         ATK_ROLE_GROUPING,
-      ATK_ROLE_PUSH_BUTTON, ATK_ROLE_TOGGLE_BUTTON, ATK_ROLE_RADIO_BUTTON,
-      ATK_ROLE_CHECK_BOX,   ATK_ROLE_SLIDER,        ATK_ROLE_LEVEL_BAR};
+      ATK_ROLE_APPLICATION,   ATK_ROLE_FRAME,         ATK_ROLE_GROUPING,
+      ATK_ROLE_PUSH_BUTTON,   ATK_ROLE_TOGGLE_BUTTON, ATK_ROLE_RADIO_BUTTON,
+      ATK_ROLE_CHECK_BOX,     ATK_ROLE_SLIDER,        ATK_ROLE_LEVEL_BAR,
+      ATK_ROLE_PAGE_TAB_LIST, ATK_ROLE_PAGE_TAB,      ATK_ROLE_PANEL,
+      ATK_ROLE_LABEL};
   ChezAccessible *node = g_object_new(role == CHEZ_SLIDER || role == CHEZ_METER
                                           ? chez_range_get_type()
                                           : chez_accessible_get_type(),
@@ -215,6 +225,26 @@ void chez_expanded(ChezAccessible *node, bool expanded) {
   }
 }
 static AtkObject *get_root(void) { return ATK_OBJECT(application); }
+void chez_selected(ChezAccessible *node, bool selected) {
+  if (node->selected != selected) {
+    node->selected = selected;
+    atk_object_notify_state_change(ATK_OBJECT(node), ATK_STATE_SELECTED,
+                                   selected);
+  }
+}
+void chez_tab_panel(ChezAccessible *tab, ChezAccessible *panel, bool link) {
+  if (link) {
+    atk_object_add_relationship(ATK_OBJECT(tab), ATK_RELATION_CONTROLLER_FOR,
+                                ATK_OBJECT(panel));
+    atk_object_add_relationship(ATK_OBJECT(panel), ATK_RELATION_LABELLED_BY,
+                                ATK_OBJECT(tab));
+  } else {
+    atk_object_remove_relationship(ATK_OBJECT(tab), ATK_RELATION_CONTROLLER_FOR,
+                                   ATK_OBJECT(panel));
+    atk_object_remove_relationship(ATK_OBJECT(panel), ATK_RELATION_LABELLED_BY,
+                                   ATK_OBJECT(tab));
+  }
+}
 static const gchar *toolkit(void) { return "ChezUI"; }
 static const gchar *version(void) { return "0.1"; }
 bool chez_atspi_start(ChezAccessible *root, ChezActivate callback,
