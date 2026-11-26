@@ -201,3 +201,22 @@ wait(lambda: state(video, spi.STATE_SELECTED) and state(video, spi.STATE_FOCUSED
 wait(lambda: ("object:state-changed:selected", "Audio", 1) in events, "selected event")
 spi.Registry.deregisterEventListener(record, "object:state-changed:selected")
 print("Clip inspector: page tab list / page tabs; Right selects Audio and replaces Video panel; Tab focuses labelled Audio panel; End and wrap verified")
+
+for page, name in [("Input", "Sequence name"), ("Label", "Clip name")]:
+    field = specimen(page, page, spi.ROLE_GROUPING)
+    label, entry = list(field)
+    assert label.name == entry.name == name
+    assert label.getRole() == spi.ROLE_LABEL and entry.getRole() == spi.ROLE_ENTRY
+    assert any(r.getRelationType() == spi.RELATION_LABEL_FOR and r.getTarget(0) == entry for r in label.getRelationSet())
+    assert any(r.getRelationType() == spi.RELATION_LABELLED_BY and r.getTarget(0) == label for r in entry.getRelationSet())
+    subprocess.run(["xdotool", "mousemove", "--window", wid, "290", "213", "click", "1"], check=True)
+    wait(lambda: state(entry, spi.STATE_FOCUSED), "label click focuses entry")
+    text = entry.queryText()
+    if page == "Input":
+        subprocess.run(["xdotool", "key", "End", "type", " 01"], check=True)
+        wait(lambda: text.getText(0, -1) == "Rough cut 01", "SDL text commit")
+        subprocess.run(["xdotool", "key", "Left", "BackSpace"], check=True)
+        wait(lambda: text.getText(0, -1) == "Rough cut 1" and text.caretOffset == 10, "edit at caret")
+        subprocess.run(["xdotool", "key", "Home", "Delete", "Right"], check=True)
+        wait(lambda: text.getText(0, -1) == "ough cut 1" and text.caretOffset == 1, "Home/Delete/Right")
+    print(f"{page}: {name} LABEL_FOR ↔ LABELLED_BY; external text={text.getText(0, -1)!r}, caret={text.caretOffset}")

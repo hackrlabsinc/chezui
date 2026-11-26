@@ -81,6 +81,90 @@ static gint action_count(AtkAction *obj) {
   ChezAccessible *node = (ChezAccessible *)obj;
   return actionable(ATK_OBJECT(obj)) && node->enabled && node->attached ? 1 : 0;
 }
+typedef struct {
+  ChezAccessible base;
+  char *text;
+  int caret;
+} ChezEntry;
+typedef ChezAccessibleClass ChezEntryClass;
+static void text_interface(AtkTextIface *iface);
+G_DEFINE_TYPE_WITH_CODE(ChezEntry, chez_entry, chez_accessible_get_type(),
+                        G_IMPLEMENT_INTERFACE(ATK_TYPE_TEXT, text_interface))
+static void entry_finalize(GObject *obj) {
+  g_free(((ChezEntry *)obj)->text);
+  G_OBJECT_CLASS(chez_entry_parent_class)->finalize(obj);
+}
+static void chez_entry_class_init(ChezEntryClass *klass) {
+  G_OBJECT_CLASS(klass)->finalize = entry_finalize;
+}
+static void chez_entry_init(ChezEntry *entry) { entry->text = g_strdup(""); }
+static gint character_count(AtkText *obj) {
+  return g_utf8_strlen(((ChezEntry *)obj)->text, -1);
+}
+static gchar *entry_text(AtkText *obj, gint start, gint end) {
+  int count = character_count(obj);
+  start = CLAMP(start, 0, count);
+  end = end < 0 ? count : CLAMP(end, start, count);
+  return g_utf8_substring(((ChezEntry *)obj)->text, start, end);
+}
+static gunichar entry_char(AtkText *obj, gint offset) {
+  return offset >= 0 && offset < character_count(obj)
+             ? g_utf8_get_char(
+                   g_utf8_offset_to_pointer(((ChezEntry *)obj)->text, offset))
+             : 0;
+}
+static gint caret_offset(AtkText *obj) { return ((ChezEntry *)obj)->caret; }
+static void text_interface(AtkTextIface *iface) {
+  iface->get_text = entry_text;
+  iface->get_character_count = character_count;
+  iface->get_character_at_offset = entry_char;
+  iface->get_caret_offset = caret_offset;
+}
+void chez_text(ChezAccessible *node, const char *value, int caret) {
+  ChezEntry *entry = (ChezEntry *)node;
+  if (strcmp(entry->text, value) != 0) {
+    const char *a = entry->text, *b = value;
+    int pos = 0;
+    while (*a && *b && g_utf8_get_char(a) == g_utf8_get_char(b)) {
+      a = g_utf8_next_char(a);
+      b = g_utf8_next_char(b);
+      ++pos;
+    }
+    const char *end_a = a + strlen(a), *end_b = b + strlen(b);
+    while (end_a > a && end_b > b) {
+      const char *pa = g_utf8_prev_char(end_a), *pb = g_utf8_prev_char(end_b);
+      if (g_utf8_get_char(pa) != g_utf8_get_char(pb))
+        break;
+      end_a = pa;
+      end_b = pb;
+    }
+    int deleted = g_utf8_pointer_to_offset(a, end_a),
+        inserted = g_utf8_pointer_to_offset(b, end_b);
+    if (deleted)
+      g_signal_emit_by_name(node, "text-changed::delete", pos, deleted);
+    g_free(entry->text);
+    entry->text = g_strdup(value);
+    if (inserted)
+      g_signal_emit_by_name(node, "text-changed::insert", pos, inserted);
+  }
+  if (entry->caret != caret) {
+    entry->caret = caret;
+    g_signal_emit_by_name(node, "text-caret-moved", caret);
+  }
+}
+void chez_label_for(ChezAccessible *label, ChezAccessible *entry, bool link) {
+  if (link) {
+    atk_object_add_relationship(ATK_OBJECT(label), ATK_RELATION_LABEL_FOR,
+                                ATK_OBJECT(entry));
+    atk_object_add_relationship(ATK_OBJECT(entry), ATK_RELATION_LABELLED_BY,
+                                ATK_OBJECT(label));
+  } else {
+    atk_object_remove_relationship(ATK_OBJECT(label), ATK_RELATION_LABEL_FOR,
+                                   ATK_OBJECT(entry));
+    atk_object_remove_relationship(ATK_OBJECT(entry), ATK_RELATION_LABELLED_BY,
+                                   ATK_OBJECT(label));
+  }
+}
 static const gchar *action_name(AtkAction *obj, gint i) {
   return i == 0 && action_count(obj) ? "activate" : NULL;
 }
@@ -121,11 +205,16 @@ static AtkStateSet *states(AtkObject *obj) {
     atk_state_set_add_state(set, ATK_STATE_ENABLED);
     atk_state_set_add_state(set, ATK_STATE_SENSITIVE);
     if (actionable(obj) || atk_object_get_role(obj) == ATK_ROLE_SLIDER ||
-        atk_object_get_role(obj) == ATK_ROLE_PANEL)
+        atk_object_get_role(obj) == ATK_ROLE_PANEL ||
+        atk_object_get_role(obj) == ATK_ROLE_ENTRY)
       atk_state_set_add_state(set, ATK_STATE_FOCUSABLE);
   }
   if (node->focused)
     atk_state_set_add_state(set, ATK_STATE_FOCUSED);
+  if (atk_object_get_role(obj) == ATK_ROLE_ENTRY) {
+    atk_state_set_add_state(set, ATK_STATE_SINGLE_LINE);
+    atk_state_set_add_state(set, ATK_STATE_EDITABLE);
+  }
   if (node->expandable)
     atk_state_set_add_state(set, ATK_STATE_EXPANDABLE);
   if (node->expanded)
@@ -163,11 +252,12 @@ ChezAccessible *chez_node(ChezAccessible *parent, enum ChezRole role,
       ATK_ROLE_PUSH_BUTTON,   ATK_ROLE_TOGGLE_BUTTON, ATK_ROLE_RADIO_BUTTON,
       ATK_ROLE_CHECK_BOX,     ATK_ROLE_SLIDER,        ATK_ROLE_LEVEL_BAR,
       ATK_ROLE_PAGE_TAB_LIST, ATK_ROLE_PAGE_TAB,      ATK_ROLE_PANEL,
-      ATK_ROLE_LABEL};
-  ChezAccessible *node = g_object_new(role == CHEZ_SLIDER || role == CHEZ_METER
-                                          ? chez_range_get_type()
-                                          : chez_accessible_get_type(),
-                                      NULL);
+      ATK_ROLE_LABEL,         ATK_ROLE_ENTRY};
+  ChezAccessible *node = g_object_new(
+      role == CHEZ_SLIDER || role == CHEZ_METER ? chez_range_get_type()
+      : role == CHEZ_ENTRY                      ? chez_entry_get_type()
+                                                : chez_accessible_get_type(),
+      NULL);
   node->id = id;
   atk_object_initialize(ATK_OBJECT(node), NULL);
   atk_object_set_role(ATK_OBJECT(node), roles[role]);

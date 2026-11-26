@@ -52,6 +52,8 @@ pub const Component = enum {
     accordion,
     collapsible,
     tabs,
+    input,
+    label,
 
     pub fn title(kind: Component) [:0]const u8 {
         return switch (kind) {
@@ -67,6 +69,8 @@ pub const Component = enum {
             .accordion => "Accordion",
             .collapsible => "Collapsible",
             .tabs => "Tabs",
+            .input => "Input",
+            .label => "Label",
             .checkbox => "Checkbox",
             .progress => "Progress",
             .badge => "Badge",
@@ -110,19 +114,30 @@ pub const SegmentedControl = struct {
 
 pub const Switch = struct {
     checked: bool = false,
+    position: Transition = .{},
+    pub fn advance(self: *Switch, dt: u64, reduced: bool) bool {
+        return self.position.advance(if (self.checked) 1 else 0, dt, 145, reduced);
+    }
 
     pub fn activate(self: *Switch) void {
         self.checked = !self.checked;
     }
 
     pub fn draw(self: Switch, canvas: anytype, r: Rect, theme: Theme) void {
-        canvas.pill(r, if (self.checked) theme.accent else theme.raised);
-        const offset = if (self.checked) r.w - r.h else 0;
-        canvas.pill(.{ .x = r.x + offset + 4, .y = r.y + 4, .w = r.h - 8, .h = r.h - 8 }, if (self.checked) theme.on_accent else theme.ink);
+        canvas.pill(r, blend(theme.raised, theme.accent, self.position.value));
+        const offset: i32 = @intFromFloat(@round(self.position.value * @as(f32, @floatFromInt(r.w - r.h))));
+        const thumb = Rect{ .x = r.x + offset + 3, .y = r.y + 3, .w = r.h - 6, .h = r.h - 6 };
+        canvas.shadow(thumb, @divFloor(thumb.h, 2), 1.4, 1, theme);
+        canvas.pill(thumb, blend(theme.ink, theme.on_accent, self.position.value));
     }
 };
 
 pub const Button = @import("actions.zig").Button;
+pub const Input = @import("input.zig").Input;
+pub const Label = @import("input.zig").Label;
+test {
+    _ = @import("input.zig");
+}
 pub const Tabs = @import("tabs.zig").Tabs;
 pub const Tab = @import("tabs.zig").Tab;
 test {
