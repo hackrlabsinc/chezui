@@ -119,6 +119,10 @@ const App = struct {
     quality: ui.RadioGroup = .{ .name = "Playback quality", .options = &.{} },
     overlays: ui.CheckboxGroup = .{ .name = "Viewer overlays", .options = &.{} },
     markers: usize = 0,
+    credits: ui.Fieldset(256, 2) = .{
+        .legend = .{ .text = "Clip credits" },
+        .fields = .{ .{ .label = .{ .text = "Director" }, .editor = ui.Input(256).init("Maya Chen") catch unreachable }, .{ .label = .{ .text = "Editor" }, .editor = ui.Input(256).init("Alex Reed") catch unreachable } },
+    },
     export_name: ui.Field(256) = .{ .label = .{ .text = "Export name" }, .required = true, .missing = "Enter a name for this export.", .hint = "Leave off the file extension." },
     filter: ui.InputGroup(256) = ui.InputGroup(256).init("Filter clips", "Interview", "Clear") catch unreachable,
     frames: ui.NumberField = ui.NumberField.init("Frame offset", -120, 120, 12, 2) catch unreachable,
@@ -153,6 +157,7 @@ const App = struct {
         a.pointer_x = x;
         a.pointer_y = y;
         a.hovered = switch (kinds[a.page]) {
+            .fieldset => a.credits.hit(a.specimen(), x, y),
             .input_group => if (a.filter.actionRect(a.specimen()).contains(x, y)) 0 else null,
             .number_field => for ([_]bool{ false, true }, 0..) |up, i| {
                 if (!a.frames.button(up).disabled and ui.NumberField.stepRect(a.specimen(), up).contains(x, y)) break i;
@@ -248,6 +253,7 @@ const App = struct {
     }
 
     fn specimen(a: App) Rect {
+        if (kinds[a.page] == .fieldset) return .{ .x = 260, .y = 206, .w = @min(564, a.width - 308), .h = a.credits.height() };
         if (a.textPage()) return .{ .x = 260, .y = 233, .w = @min(564, a.width - 308), .h = if (kinds[a.page] == .textarea) 136 else 42 };
         if (kinds[a.page] == .tabs) return .{ .x = 256, .y = 202, .w = @min(576, a.width - 296), .h = 44 };
         if (a.disclosurePage()) {
@@ -265,14 +271,14 @@ const App = struct {
             .badge => 76,
             .button, .toggle => 118,
             .toggle_group => 212,
-            .field, .input_group, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
+            .fieldset, .field, .input_group, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
         };
         const h: i32 = switch (kinds[a.page]) {
             .switch_control, .checkbox => 24,
             .progress => 8,
             .badge => 28,
             .segmented_control, .button, .toggle, .toggle_group => 38,
-            .field, .input_group, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
+            .fieldset, .field, .input_group, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
         };
         return .{ .x = @min(a.width - 48, 824) - w, .y = 224 - @divTrunc(h, 2), .w = w, .h = h };
     }
@@ -319,11 +325,11 @@ const App = struct {
         c.text(240, 22, "Component explorer", theme.muted);
         c.typeAt(240, 85, kinds[a.page].title(), theme.ink, 32, false);
         c.text(240, 154, "Preview", theme.muted);
-        const surface = Rect{ .x = 240, .y = 184, .w = @min(608, a.width - 264), .h = if (kinds[a.page] == .field) 148 else if (a.textPage()) a.specimen().h + 70 else if (kinds[a.page] == .tabs) 170 else if (a.disclosurePage()) a.disclosureHeight() + 44 else if (a.choicePage()) 192 else if (a.rangePage()) 128 else 80 };
+        const surface = Rect{ .x = 240, .y = 184, .w = @min(608, a.width - 264), .h = if (kinds[a.page] == .fieldset) a.credits.height() + 44 else if (kinds[a.page] == .field) 148 else if (a.textPage()) a.specimen().h + 70 else if (kinds[a.page] == .tabs) 170 else if (a.disclosurePage()) a.disclosureHeight() + 44 else if (a.choicePage()) 192 else if (a.rangePage()) 128 else 80 };
         if (theme.relief) c.shadow(surface, 12, 4, 3, theme);
         c.rounded(surface, 12, theme.panel);
-        if (!a.textPage() and !a.disclosurePage() and kinds[a.page] != .tabs) c.text(260, 214, switch (kinds[a.page]) {
-            .field, .input_group, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible => unreachable,
+        if (!a.textPage() and !a.disclosurePage() and kinds[a.page] != .tabs and kinds[a.page] != .fieldset) c.text(260, 214, switch (kinds[a.page]) {
+            .fieldset, .field, .input_group, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible => unreachable,
             .switch_control => "Show guides",
             .checkbox => "Snap to grid",
             .progress => "Exporting",
@@ -359,6 +365,7 @@ const App = struct {
             .slider => a.opacity.draw(c, a.specimen(), interactive_theme, a.focus == .specimen),
             .meter => a.storage.draw(c, a.specimen(), theme),
             .field => a.export_name.draw(c, a.labelRect(), a.specimen(), theme, a.focus == .specimen, a.keyboard_focus),
+            .fieldset => a.credits.draw(c, a.specimen(), theme, a.focus == .specimen, a.keyboard_focus),
             .input_group, .number_field, .textarea, .input, .label => {
                 a.fieldLabel().draw(c, a.labelRect(), theme);
                 if (a.focus == .specimen and a.keyboard_focus) {
@@ -427,6 +434,16 @@ const App = struct {
     }
 
     fn click(a: *App, x: i32, y: i32) void {
+        if (kinds[a.page] == .fieldset) {
+            if (a.credits.hit(a.specimen(), x, y)) |i| {
+                if (a.focus == .specimen and a.credits.current != i) _ = a.credits.fields[a.credits.current].validate();
+                a.credits.current = i;
+                a.focus = .specimen;
+                a.keyboard_focus = false;
+                return;
+            } else if (a.specimen().contains(x, y)) return;
+            if (a.focus == .specimen) _ = a.credits.fields[a.credits.current].validate();
+        }
         if (kinds[a.page] == .field and a.focus == .specimen and (a.themeRect().contains(x, y) or for (0..kinds.len) |i| {
             if (a.row(i).contains(x, y)) break true;
         } else false)) _ = a.export_name.validate();
@@ -459,7 +476,7 @@ const App = struct {
                 .segmented_control => a.views.click(a.specimen(), x, y),
                 .switch_control => a.toggle.activate(),
                 .checkbox => a.checkbox.activate(),
-                .field => {},
+                .fieldset, .field => {},
                 .input_group => if (a.filter.actionRect(a.specimen()).contains(x, y)) {
                     if (a.filter.action.release()) a.clearFilter();
                 } else {
@@ -525,7 +542,7 @@ const App = struct {
                 else => return,
             }
         }
-        if (a.textPage() and a.focus == .specimen and code != s.SDLK_TAB) {
+        if ((a.textPage() or kinds[a.page] == .fieldset) and a.focus == .specimen and code != s.SDLK_TAB) {
             if (kinds[a.page] == .textarea) {
                 switch (code) {
                     s.SDLK_RETURN, s.SDLK_KP_ENTER => a.notes.insert("\n") catch {},
@@ -536,7 +553,7 @@ const App = struct {
                 }
                 return;
             }
-            const editor = if (kinds[a.page] == .field) &a.export_name.editor else if (kinds[a.page] == .input_group) &a.filter.editor else &a.field;
+            const editor = if (kinds[a.page] == .fieldset) &a.credits.fields[a.credits.current].editor else if (kinds[a.page] == .field) &a.export_name.editor else if (kinds[a.page] == .input_group) &a.filter.editor else &a.field;
             switch (code) {
                 s.SDLK_LEFT, s.SDLK_RIGHT => editor.move(code == s.SDLK_RIGHT),
                 s.SDLK_HOME => editor.caret = 0,
@@ -612,9 +629,11 @@ const App = struct {
         }
         if (code == s.SDLK_TAB) {
             a.button.down = false;
+            if (kinds[a.page] == .fieldset and a.focus == .specimen and a.credits.traverse(shift)) return;
             if (kinds[a.page] == .checkbox_group and a.focus == .specimen and a.overlays.move(!shift, false)) return;
             a.focus = @fromBackingInt(@intCast((@as(usize, @backingInt(a.focus)) + (if (shift) @as(usize, 2) else 1)) % 3));
             if (a.focus == .specimen and !a.interactive()) a.focus = if (shift) .catalog else .appearance;
+            if (kinds[a.page] == .fieldset and a.focus == .specimen) a.credits.enter(shift);
             if (kinds[a.page] == .input_group and a.focus == .specimen) a.filter.focus = if (shift and !a.filter.action.disabled) .action else .entry;
             if (kinds[a.page] == .tabs and a.focus == .specimen) a.panel_focus = shift;
             if (a.disclosurePage() and a.focus == .specimen) {
@@ -670,7 +689,7 @@ const App = struct {
                 .checkbox_group => {
                     if (activate) _ = a.overlays.activate(a.overlays.cursor) else _ = a.overlays.move(!back, true);
                 },
-                .field, .input_group, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .progress, .badge, .slider, .meter => {},
+                .fieldset, .field, .input_group, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .progress, .badge, .slider, .meter => {},
             },
         }
     }
@@ -727,6 +746,7 @@ const ExplorerAccess = struct {
         for (app.appearance.labels, 0..) |label, i| access.update(a.theme[i], control(label, window_focused and app.focus == .appearance and i == app.appearance.selected, i == app.appearance.selected));
         const info: ui.AccessibleNode = switch (kinds[app.page]) {
             .button => app.button.node(focused),
+            .fieldset => app.credits.node(),
             .toggle => app.bold.node(focused),
             .toggle_group => app.alignment.node(),
             .radio_group => app.quality.node(),
@@ -747,6 +767,9 @@ const ExplorerAccess = struct {
             }
         }
         if (changed) {
+            if (a.page != null and kinds[a.page.?] == .fieldset) {
+                for (0..app.credits.fields.len) |i| access.chez_label_for(a.children[i * 2], a.children[i * 2 + 1], false);
+            }
             if (a.labelled) {
                 if (a.page != null and kinds[a.page.?] == .field) access.chez_field_description(a.children[1], a.children[2], "", false);
                 access.chez_label_for(a.children[0], a.children[1], false);
@@ -758,6 +781,18 @@ const ExplorerAccess = struct {
             a.specimen = access.add(a.tree.window, info, control_id);
         }
         access.update(a.specimen.?, info);
+        if (kinds[app.page] == .fieldset) {
+            for (&app.credits.fields, 0..) |*field, i| {
+                const j = i * 2;
+                const node = field.node(focused and app.credits.current == i);
+                if (changed) {
+                    a.children[j] = access.add(a.specimen.?, field.label.node(), 0);
+                    a.children[j + 1] = access.add(a.specimen.?, node, 0);
+                    access.chez_label_for(a.children[j], a.children[j + 1], true);
+                } else access.update(a.children[j + 1], node);
+                access.chez_text(a.children[j + 1], field.editor.value().ptr, @intCast(field.editor.offset()));
+            }
+        }
         if (app.textPage()) {
             const label = app.fieldLabel();
             const numeric = kinds[app.page] == .number_field;
@@ -976,12 +1011,15 @@ pub fn main(init: std.process.Init) !void {
         }
         const clickable = app.pointer(app.pointer_x, app.pointer_y);
         const edit_bounds = if (kinds[app.page] == .input_group) app.filter.editRect(app.specimen()) else if (kinds[app.page] == .number_field) ui.NumberField.editRect(app.specimen()) else app.specimen();
-        const cursor = if (app.textPage() and edit_bounds.contains(app.pointer_x, app.pointer_y)) ibeam else if (clickable or (app.textPage() and app.labelRect().contains(app.pointer_x, app.pointer_y))) hand else s.SDL_GetDefaultCursor();
+        const over_credit = kinds[app.page] == .fieldset and for (0..app.credits.fields.len) |i| {
+            if (app.credits.editRect(app.specimen(), i).contains(app.pointer_x, app.pointer_y)) break true;
+        } else false;
+        const cursor = if (over_credit or (app.textPage() and edit_bounds.contains(app.pointer_x, app.pointer_y))) ibeam else if (clickable or (app.textPage() and app.labelRect().contains(app.pointer_x, app.pointer_y))) hand else s.SDL_GetDefaultCursor();
         if (cursor != null and cursor != last_cursor) {
             _ = s.SDL_SetCursor(cursor);
             last_cursor = cursor;
         }
-        const editing = !capture and app.textPage() and app.focus == .specimen and (kinds[app.page] != .input_group or app.filter.focus == .entry) and s.SDL_GetWindowFlags(window) & s.SDL_WINDOW_INPUT_FOCUS != 0;
+        const editing = !capture and (app.textPage() or kinds[app.page] == .fieldset) and app.focus == .specimen and (kinds[app.page] != .input_group or app.filter.focus == .entry) and s.SDL_GetWindowFlags(window) & s.SDL_WINDOW_INPUT_FOCUS != 0;
         if (editing != s.SDL_TextInputActive(window)) {
             if (editing) {
                 _ = s.SDL_StartTextInput(window);
@@ -1080,6 +1118,11 @@ pub fn main(init: std.process.Init) !void {
             },
             s.SDL_EVENT_QUIT => return,
             s.SDL_EVENT_TEXT_INPUT => if (editing and event.text.text != null) {
+                if (kinds[app.page] == .fieldset) {
+                    app.credits.fields[app.credits.current].editor.insert(std.mem.span(event.text.text)) catch continue;
+                    dirty = true;
+                    continue;
+                }
                 if (kinds[app.page] == .field) app.export_name.editor.insert(std.mem.span(event.text.text)) catch continue else if (kinds[app.page] == .input_group) app.filter.editor.insert(std.mem.span(event.text.text)) catch continue else if (kinds[app.page] == .number_field) app.frames.insert(std.mem.span(event.text.text)) else if (kinds[app.page] == .textarea) app.notes.insert(std.mem.span(event.text.text)) catch continue else app.field.insert(std.mem.span(event.text.text)) catch continue;
                 dirty = true;
             },
@@ -1118,6 +1161,10 @@ pub fn main(init: std.process.Init) !void {
                 if (s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
                     const x: i32 = @intFromFloat(@floor(event.button.x));
                     const y: i32 = @intFromFloat(@floor(event.button.y));
+                    if (kinds[app.page] == .fieldset) if (app.credits.hit(app.specimen(), x, y)) |i| {
+                        const r = app.credits.editRect(app.specimen(), i);
+                        if (r.contains(x, y)) app.credits.fields[i].editor.place(canvas, r, x);
+                    };
                     if (app.textPage() and app.specimen().contains(x, y)) {
                         if (kinds[app.page] == .input_group) {
                             if (edit_bounds.contains(x, y)) app.filter.editor.place(canvas, edit_bounds, x);

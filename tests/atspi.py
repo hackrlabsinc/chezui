@@ -301,3 +301,23 @@ wait(lambda: state(entry, spi.STATE_INVALID_ENTRY) and not state(entry, spi.STAT
 subprocess.run(["xdotool", "key", "shift+Tab"], check=True)
 wait(lambda: state(entry, spi.STATE_FOCUSED), "keyboard returns to invalid field")
 print("Export name: required before interaction; Enter marks invalid and exposes error via DESCRIBED_BY; correction restores hint; Tab and Shift+Tab leave and return")
+
+credits = specimen("Fieldset", "Clip credits", spi.ROLE_GROUPING)
+assert not state(credits, spi.STATE_FOCUSABLE)
+director_label, director, editor_label, editor = list(credits)
+for label, entry, name in [(director_label, director, "Director"), (editor_label, editor, "Editor")]:
+    assert label.getRole() == spi.ROLE_LABEL and entry.getRole() == spi.ROLE_ENTRY
+    assert entry.name == label.name == name
+    assert any(r.getRelationType() == spi.RELATION_LABELLED_BY and r.getTarget(0) == label for r in entry.getRelationSet())
+for key, target, other in [("Tab", director, editor), ("Tab", editor, director)]:
+    subprocess.run(["xdotool", "key", key], check=True)
+    wait(lambda: state(target, spi.STATE_FOCUSED) and not state(other, spi.STATE_FOCUSED), target.name)
+subprocess.run(["xdotool", "key", "End", "type", " Jr"], check=True)
+wait(lambda: editor.queryText().getText(0, -1) == "Alex Reed Jr", "edit the second field")
+assert director.queryText().getText(0, -1) == "Maya Chen"
+subprocess.run(["xdotool", "key", "Tab"], check=True)
+wait(lambda: not state(editor, spi.STATE_FOCUSED) and not state(director, spi.STATE_FOCUSED), "Tab leaves fieldset")
+for target in [editor, director]:
+    subprocess.run(["xdotool", "key", "shift+Tab"], check=True)
+    wait(lambda: state(target, spi.STATE_FOCUSED), "reverse traversal: " + target.name)
+print("Clip credits: non-focusable grouping with labelled Director and Editor entries; Tab visits both then exits, Shift+Tab returns in reverse, values independent")
