@@ -5,7 +5,7 @@
 - [ ] [Avatar](https://coss.com/ui/docs/components/avatar.md): A visual representation of a user or entity.
 - [x] [Badge](https://coss.com/ui/docs/components/badge.md): A small status indicator or label component.
 - [ ] [Breadcrumb](https://coss.com/ui/docs/components/breadcrumb.md): Displays the path to the current resource using a hierarchy of links.
-- [ ] [Button](https://coss.com/ui/docs/components/button.md): A button or a component that looks like a button.
+- [x] [Button](https://coss.com/ui/docs/components/button.md): A button or a component that looks like a button.
 - [ ] [Calendar](https://coss.com/ui/docs/components/calendar.md): A date picker for selecting single dates, ranges, or multiple dates.
 - [ ] [Card](https://coss.com/ui/docs/components/card.md): A content container for grouping related information.
 - [x] [Checkbox](https://coss.com/ui/docs/components/checkbox.md): A binary toggle input for selecting one or multiple options.
@@ -49,7 +49,7 @@
 - [ ] [Tabs](https://coss.com/ui/docs/components/tabs.md): A navigation component for switching between different views or content panels.
 - [ ] [Textarea](https://coss.com/ui/docs/components/textarea.md): A multi-line text input for longer content.
 - [ ] [Toast](https://coss.com/ui/docs/components/toast.md): A temporary notification message that appears and disappears automatically.
-- [ ] [Toggle](https://coss.com/ui/docs/components/toggle.md): A button that switches between two states.
-- [ ] [Toggle Group](https://coss.com/ui/docs/components/toggle-group.md): A group of toggle buttons where one or multiple can be selected.
+- [x] [Toggle](https://coss.com/ui/docs/components/toggle.md): A button that switches between two states.
+- [x] [Toggle Group](https://coss.com/ui/docs/components/toggle-group.md): A group of toggle buttons where one or multiple can be selected.
 - [ ] [Toolbar](https://coss.com/ui/docs/components/toolbar.md): A container for grouping related actions or controls.
 - [ ] [Tooltip](https://coss.com/ui/docs/components/tooltip.md): A small overlay that provides contextual information on hover or focus.

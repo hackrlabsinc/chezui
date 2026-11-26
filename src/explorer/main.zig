@@ -81,8 +81,19 @@ const App = struct {
     focus: enum { catalog, specimen, appearance } = .catalog,
     views: ui.SegmentedControl = .{ .labels = &.{ "List", "Board", "Timeline" }, .selected = 1 },
     appearance: ui.SegmentedControl = .{ .labels = &.{ "Dark", "Light" } },
-    toggle: ui.Toggle = .{},
+    toggle: ui.Switch = .{},
     checkbox: ui.Checkbox = .{ .checked = true },
+    button: ui.Button = .{ .label = "Add marker" },
+    bold: ui.Toggle = .{ .label = "Bold" },
+    alignment: ui.ToggleGroup,
+    markers: usize = 0,
+
+    fn actionPage(a: App) bool {
+        return switch (kinds[a.page]) {
+            .button, .toggle, .toggle_group => true,
+            else => false,
+        };
+    }
 
     fn themeRect(a: App) Rect {
         return .{ .x = a.width - 172, .y = 16, .w = 148, .h = 32 };
@@ -95,16 +106,18 @@ const App = struct {
     fn specimen(a: App) Rect {
         const w: i32 = switch (kinds[a.page]) {
             .segmented_control => 240,
-            .toggle => 46,
+            .switch_control => 46,
             .checkbox => 24,
             .progress => 128,
             .badge => 76,
+            .button, .toggle => 118,
+            .toggle_group => 212,
         };
         const h: i32 = switch (kinds[a.page]) {
-            .toggle, .checkbox => 24,
+            .switch_control, .checkbox => 24,
             .progress => 8,
             .badge => 28,
-            .segmented_control => 38,
+            .segmented_control, .button, .toggle, .toggle_group => 38,
         };
         return .{ .x = @min(a.width - 48, 824) - w, .y = 224 - @divTrunc(h, 2), .w = w, .h = h };
     }
@@ -127,18 +140,24 @@ const App = struct {
         c.text(240, 154, "Preview", theme.muted);
         c.rounded(.{ .x = 240, .y = 184, .w = @min(608, a.width - 264), .h = 80 }, 12, theme.panel);
         c.text(260, 214, switch (kinds[a.page]) {
-            .toggle => "Show guides",
+            .switch_control => "Show guides",
             .checkbox => "Snap to grid",
             .progress => "Exporting",
             .badge => "Review status",
             .segmented_control => "View",
+            .button => if (a.markers == 0) "Markers" else "Marker added",
+            .toggle => "Text style",
+            .toggle_group => "Alignment",
         }, theme.ink);
         switch (kinds[a.page]) {
             .segmented_control => a.views.draw(c, a.specimen(), theme),
-            .toggle => a.toggle.draw(c, a.specimen(), theme),
+            .switch_control => a.toggle.draw(c, a.specimen(), theme),
             .checkbox => a.checkbox.draw(c, a.specimen(), theme),
             .progress => (ui.Progress{ .fraction = 0.62 }).draw(c, a.specimen(), theme),
             .badge => (ui.Badge{ .label = "In review" }).draw(c, a.specimen(), theme),
+            .button => a.button.draw(c, a.specimen(), theme, a.focus == .specimen),
+            .toggle => a.bold.draw(c, a.specimen(), theme, a.focus == .specimen),
+            .toggle_group => a.alignment.draw(c, a.specimen(), theme, a.focus == .specimen),
         }
         const focused = switch (a.focus) {
             .catalog => row(a.page),
@@ -146,7 +165,24 @@ const App = struct {
             .specimen => a.specimen(),
         };
         c.color(theme.ink);
-        _ = s.SDL_RenderRect(c.renderer, &Canvas.rect(.{ .x = focused.x - 3, .y = focused.y - 3, .w = focused.w + 6, .h = focused.h + 6 }));
+        if (!(a.actionPage() and a.focus == .specimen)) _ = s.SDL_RenderRect(c.renderer, &Canvas.rect(.{ .x = focused.x - 3, .y = focused.y - 3, .w = focused.w + 6, .h = focused.h + 6 }));
+        if (a.actionPage() and a.height >= 580) {
+            c.text(240, 298, "States", theme.muted);
+            for ([_][:0]const u8{ "Default", "Focused", "Pressed", "Disabled" }, 0..) |label, i| {
+                var r = a.specimen();
+                r.y = 336 + @as(i32, @intCast(i)) * 48;
+                c.text(260, r.y + 9, label, theme.ink);
+                switch (kinds[a.page]) {
+                    .button => (ui.Button{ .label = a.button.label, .down = i == 2, .disabled = i == 3 }).draw(c, r, theme, i == 1),
+                    .toggle => (ui.Toggle{ .label = a.bold.label, .pressed = i == 2, .disabled = i == 3 }).draw(c, r, theme, i == 1),
+                    .toggle_group => {
+                        var items = [_]ui.Toggle{ .{ .label = "Left" }, .{ .label = "Center", .pressed = i == 2 }, .{ .label = "Right" } };
+                        (ui.ToggleGroup{ .name = "Alignment", .items = &items, .cursor = 1, .disabled = i == 3 }).draw(c, r, theme, i == 1);
+                    },
+                    else => unreachable,
+                }
+            }
+        }
         c.text(240, a.height - 38, "Tab   Focus       ↑ ↓   Browse       Space   Activate", theme.muted);
     }
 
@@ -165,8 +201,13 @@ const App = struct {
             a.focus = .specimen;
             switch (kinds[a.page]) {
                 .segmented_control => a.views.click(a.specimen(), x, y),
-                .toggle => a.toggle.activate(),
+                .switch_control => a.toggle.activate(),
                 .checkbox => a.checkbox.activate(),
+                .button => if (a.button.release()) {
+                    a.markers += 1;
+                },
+                .toggle => a.bold.activate(),
+                .toggle_group => a.alignment.click(a.specimen(), x, y),
                 .progress, .badge => {},
             }
         }
@@ -174,6 +215,7 @@ const App = struct {
 
     fn key(a: *App, code: s.SDL_Keycode, shift: bool) void {
         if (code == s.SDLK_TAB) {
+            a.button.down = false;
             a.focus = @fromBackingInt(@intCast((@as(usize, @backingInt(a.focus)) + (if (shift) @as(usize, 2) else 1)) % 3));
             if (a.focus == .specimen and !a.interactive()) a.focus = if (shift) .catalog else .appearance;
             return;
@@ -190,8 +232,11 @@ const App = struct {
             .appearance => a.appearance.move(!back),
             .specimen => switch (kinds[a.page]) {
                 .segmented_control => a.views.move(!back),
-                .toggle => if (activate) a.toggle.activate(),
+                .switch_control => if (activate) a.toggle.activate(),
                 .checkbox => if (activate) a.checkbox.activate(),
+                .button => if (activate) a.button.begin(),
+                .toggle => if (activate) a.bold.activate(),
+                .toggle_group => if (activate) a.alignment.activate(a.alignment.cursor) else a.alignment.move(!back),
                 .progress, .badge => {},
             },
         }
@@ -200,8 +245,15 @@ const App = struct {
     fn interactive(a: App) bool {
         return switch (kinds[a.page]) {
             .progress, .badge => false,
+            .button => !a.button.disabled,
+            .toggle => !a.bold.disabled,
+            .toggle_group => a.alignment.focusable(),
             else => true,
         };
+    }
+
+    fn keyUp(a: *App, code: s.SDL_Keycode) void {
+        if ((code == s.SDLK_RETURN or code == s.SDLK_SPACE) and a.focus == .specimen and kinds[a.page] == .button and a.button.release()) a.markers += 1;
     }
 };
 
@@ -228,7 +280,16 @@ pub fn main(init: std.process.Init) !void {
     defer s.TTF_CloseFont(font);
     const engine = s.TTF_CreateRendererTextEngine(renderer) orelse return sdlError();
     defer s.TTF_DestroyRendererTextEngine(engine);
-    var app: App = .{ .width = w, .height = h };
+    var items = [_]ui.Toggle{ .{ .label = "Left", .pressed = true }, .{ .label = "Center" }, .{ .label = "Right" } };
+    var app: App = .{ .width = w, .height = h, .alignment = .{ .name = "Alignment", .items = &items } };
+    if (capture and args.len >= 7) {
+        for (kinds, 0..) |kind, i| {
+            if (std.mem.eql(u8, kind.title(), args[6])) {
+                app.page = i;
+                break;
+            }
+        } else return error.UnknownComponent;
+    }
     var canvas: Canvas = .{ .renderer = renderer, .font = font, .engine = engine, .density = 1, .shader = shader };
     std.debug.print("Renderer: {s}, rounded shader: {}\n", .{ s.SDL_GetRendererName(renderer), shader != null });
     if (args.len == 2 and std.mem.eql(u8, args[1], "--smoke")) {
@@ -248,6 +309,10 @@ pub fn main(init: std.process.Init) !void {
         var ph: c_int = 0;
         if (!s.SDL_GetRenderOutputSize(renderer, &pw, &ph)) return sdlError();
         canvas.density = @max(1, s.SDL_GetWindowDisplayScale(window));
+        if (capture and args.len >= 8) {
+            canvas.density = try std.fmt.parseFloat(f32, args[7]);
+            if (canvas.density != 1 and canvas.density != 2) return error.InvalidCaptureDensity;
+        }
         app.width = @intFromFloat(@as(f32, @floatFromInt(pw)) / canvas.density);
         app.height = @intFromFloat(@as(f32, @floatFromInt(ph)) / canvas.density);
         _ = s.SDL_SetRenderScale(renderer, canvas.density, canvas.density);
@@ -266,8 +331,17 @@ pub fn main(init: std.process.Init) !void {
         switch (event.type) {
             s.SDL_EVENT_QUIT => return,
             s.SDL_EVENT_KEY_DOWN => if (!event.key.repeat) app.key(event.key.key, event.key.mod & s.SDL_KMOD_SHIFT != 0),
+            s.SDL_EVENT_KEY_UP => app.keyUp(event.key.key),
+            s.SDL_EVENT_WINDOW_FOCUS_LOST => app.button.down = false,
+            s.SDL_EVENT_MOUSE_BUTTON_DOWN => if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .button) {
+                if (s.SDL_ConvertEventToRenderCoordinates(renderer, &event) and app.specimen().contains(@intFromFloat(@floor(event.button.x)), @intFromFloat(@floor(event.button.y)))) {
+                    app.button.begin();
+                    app.focus = .specimen;
+                }
+            },
             s.SDL_EVENT_MOUSE_BUTTON_UP => if (event.button.button == s.SDL_BUTTON_LEFT) {
                 if (s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) app.click(@intFromFloat(@floor(event.button.x)), @intFromFloat(@floor(event.button.y)));
+                app.button.down = false;
             },
             else => {},
         }
@@ -277,4 +351,48 @@ pub fn main(init: std.process.Init) !void {
 fn sdlError() error{SDL} {
     std.log.err("{s}", .{s.SDL_GetError()});
     return error.SDL;
+}
+
+test "keyboard routes activation to focused actions and skips disabled specimens" {
+    var items = [_]ui.Toggle{ .{ .label = "Left" }, .{ .label = "Center", .disabled = true }, .{ .label = "Right" } };
+    var app = App{ .alignment = .{ .name = "Alignment", .items = &items } };
+    for (kinds, 0..) |kind, i| {
+        app.page = i;
+        app.focus = .catalog;
+        switch (kind) {
+            .button => {
+                app.key(s.SDLK_TAB, false);
+                try std.testing.expect(app.focus == .specimen);
+                app.key(s.SDLK_SPACE, false);
+                try std.testing.expect(app.button.down and app.markers == 0);
+                app.keyUp(s.SDLK_SPACE);
+                try std.testing.expectEqual(@as(usize, 1), app.markers);
+                app.key(s.SDLK_RETURN, false);
+                app.key(s.SDLK_TAB, false);
+                app.keyUp(s.SDLK_RETURN);
+                try std.testing.expectEqual(@as(usize, 1), app.markers);
+                app.button.disabled = true;
+                app.key(s.SDLK_TAB, true);
+                try std.testing.expect(app.focus == .catalog);
+            },
+            .toggle => {
+                app.key(s.SDLK_RETURN, false);
+                app.key(s.SDLK_SPACE, false);
+                try std.testing.expect(app.bold.node(true).pressed.?);
+                app.key(s.SDLK_RETURN, false);
+                try std.testing.expect(!app.bold.pressed);
+            },
+            .toggle_group => {
+                app.key(s.SDLK_TAB, false);
+                app.key(s.SDLK_RIGHT, false);
+                app.key(s.SDLK_SPACE, false);
+                const child = app.alignment.child(2, true);
+                try std.testing.expect(child.focused and child.pressed.? and child.role == .toggle_button);
+                try std.testing.expectEqualStrings("Right", child.name);
+                app.key(s.SDLK_LEFT, false);
+                try std.testing.expect(app.alignment.cursor == 0 and items[2].pressed);
+            },
+            else => {},
+        }
+    }
 }

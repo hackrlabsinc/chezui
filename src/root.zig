@@ -26,15 +26,21 @@ pub const Theme = struct {
 
 pub const Component = enum {
     segmented_control,
-    toggle,
+    switch_control,
     checkbox,
     progress,
     badge,
+    button,
+    toggle,
+    toggle_group,
 
     pub fn title(kind: Component) [:0]const u8 {
         return switch (kind) {
             .segmented_control => "Segmented control",
-            .toggle => "Switch",
+            .switch_control => "Switch",
+            .button => "Button",
+            .toggle => "Toggle",
+            .toggle_group => "Toggle group",
             .checkbox => "Checkbox",
             .progress => "Progress",
             .badge => "Badge",
@@ -76,21 +82,27 @@ pub const SegmentedControl = struct {
     }
 };
 
-pub const Toggle = struct {
+pub const Switch = struct {
     checked: bool = false,
 
-    pub fn activate(self: *Toggle) void {
+    pub fn activate(self: *Switch) void {
         self.checked = !self.checked;
     }
 
-    pub fn draw(self: Toggle, canvas: anytype, r: Rect, theme: Theme) void {
+    pub fn draw(self: Switch, canvas: anytype, r: Rect, theme: Theme) void {
         canvas.pill(r, if (self.checked) theme.accent else theme.raised);
         const offset = if (self.checked) r.w - r.h else 0;
         canvas.pill(.{ .x = r.x + offset + 4, .y = r.y + 4, .w = r.h - 8, .h = r.h - 8 }, if (self.checked) theme.on_accent else theme.ink);
     }
 };
 
-pub const Switch = Toggle;
+pub const Button = @import("actions.zig").Button;
+pub const Toggle = @import("actions.zig").Toggle;
+pub const ToggleGroup = @import("actions.zig").ToggleGroup;
+pub const AccessibleNode = @import("actions.zig").AccessibleNode;
+test {
+    _ = @import("actions.zig");
+}
 
 pub const Checkbox = struct {
     checked: bool = false,

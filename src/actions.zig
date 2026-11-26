@@ -1,0 +1,138 @@
+const std = @import("std");
+const ui = @import("root.zig");
+
+pub const AccessibleNode = struct {
+    name: [:0]const u8,
+    role: enum { button, toggle_button, group },
+    disabled: bool,
+    focused: bool,
+    pressed: ?bool = null,
+};
+
+pub const Button = struct {
+    label: [:0]const u8,
+    disabled: bool = false,
+    down: bool = false,
+
+    pub fn begin(self: *Button) void {
+        self.down = !self.disabled;
+    }
+
+    pub fn release(self: *Button) bool {
+        const activate = self.down and !self.disabled;
+        self.down = false;
+        return activate;
+    }
+
+    pub fn node(self: Button, focused: bool) AccessibleNode {
+        return .{ .name = self.label, .role = .button, .disabled = self.disabled, .focused = focused and !self.disabled };
+    }
+
+    pub fn draw(self: Button, c: anytype, r: ui.Rect, theme: ui.Theme, focused: bool) void {
+        paint(c, r, theme, self.label, self.disabled, self.down, focused, true);
+    }
+};
+
+fn paint(c: anytype, r: ui.Rect, t: ui.Theme, label: [:0]const u8, disabled: bool, pressed: bool, focused: bool, primary: bool) void {
+    if (focused and !disabled) {
+        c.rounded(.{ .x = r.x - 4, .y = r.y - 4, .w = r.w + 8, .h = r.h + 8 }, 12, t.ink);
+        c.rounded(.{ .x = r.x - 2, .y = r.y - 2, .w = r.w + 4, .h = r.h + 4 }, 10, t.panel);
+    }
+    const accent = (primary != pressed) and !disabled;
+    c.rounded(r, 8, if (disabled) t.panel else if (accent) t.accent else t.raised);
+    if (pressed and !primary) c.rounded(.{ .x = r.x + @divTrunc(r.w - 14, 2), .y = r.y + r.h - 5, .w = 14, .h = 2 }, 1, if (disabled) t.muted else t.on_accent);
+    c.center(r, label, if (disabled) t.muted else if (accent) t.on_accent else t.ink);
+}
+
+pub const Toggle = struct {
+    label: [:0]const u8,
+    pressed: bool = false,
+    disabled: bool = false,
+    pub fn activate(self: *Toggle) void {
+        if (!self.disabled) self.pressed = !self.pressed;
+    }
+    pub fn node(self: Toggle, focused: bool) AccessibleNode {
+        return .{ .name = self.label, .role = .toggle_button, .pressed = self.pressed, .disabled = self.disabled, .focused = focused and !self.disabled };
+    }
+    pub fn draw(self: Toggle, c: anytype, r: ui.Rect, t: ui.Theme, focused: bool) void {
+        paint(c, r, t, self.label, self.disabled, self.pressed, focused, false);
+    }
+};
+
+pub const ToggleGroup = struct {
+    name: [:0]const u8,
+    items: []Toggle,
+    multiple: bool = false,
+    disabled: bool = false,
+    cursor: usize = 0,
+
+    pub fn focusable(self: ToggleGroup) bool {
+        if (self.disabled) return false;
+        for (self.items) |item| if (!item.disabled) return true;
+        return false;
+    }
+    pub fn move(self: *ToggleGroup, forward: bool) void {
+        if (!self.focusable()) return;
+        for (0..self.items.len) |_| {
+            self.cursor = (self.cursor + (if (forward) @as(usize, 1) else self.items.len - 1)) % self.items.len;
+            if (!self.items[self.cursor].disabled) return;
+        }
+    }
+    pub fn activate(self: *ToggleGroup, index: usize) void {
+        if (self.disabled or index >= self.items.len or self.items[index].disabled) return;
+        self.cursor = index;
+        const pressed = !self.items[index].pressed;
+        if (!self.multiple) for (self.items) |*item| {
+            item.pressed = false;
+        };
+        self.items[index].pressed = pressed;
+    }
+    pub fn node(self: ToggleGroup) AccessibleNode {
+        return .{ .name = self.name, .role = .group, .disabled = self.disabled, .focused = false };
+    }
+    pub fn child(self: ToggleGroup, index: usize, focused: bool) AccessibleNode {
+        var item = self.items[index];
+        item.disabled = item.disabled or self.disabled;
+        return item.node(focused and index == self.cursor);
+    }
+    fn cell(self: ToggleGroup, r: ui.Rect, index: usize) ui.Rect {
+        const n: i32 = @intCast(self.items.len);
+        const left = @divTrunc(r.w * @as(i32, @intCast(index)), n);
+        const right = @divTrunc(r.w * @as(i32, @intCast(index + 1)), n);
+        return .{ .x = r.x + left + 3, .y = r.y, .w = right - left - 6, .h = r.h };
+    }
+    pub fn click(self: *ToggleGroup, r: ui.Rect, x: i32, y: i32) void {
+        for (0..self.items.len) |i| if (self.cell(r, i).contains(x, y)) self.activate(i);
+    }
+    pub fn draw(self: ToggleGroup, c: anytype, r: ui.Rect, t: ui.Theme, focused: bool) void {
+        for (self.items, 0..) |item, i| {
+            var control = item;
+            control.disabled = control.disabled or self.disabled;
+            control.draw(c, self.cell(r, i), t, focused and self.cursor == i);
+        }
+    }
+};
+
+test "actions expose state and prevent disabled activation" {
+    var b = Button{ .label = "Export" };
+    b.begin();
+    try std.testing.expect(b.release());
+    try std.testing.expect(!b.release());
+    b.begin();
+    b.disabled = true;
+    try std.testing.expect(!b.release());
+    try std.testing.expect(!b.node(true).focused);
+    var items = [_]Toggle{ .{ .label = "Left" }, .{ .label = "Center", .disabled = true }, .{ .label = "Right" } };
+    var group = ToggleGroup{ .name = "Alignment", .items = &items };
+    group.activate(0);
+    group.move(true);
+    try std.testing.expectEqual(@as(usize, 2), group.cursor);
+    group.activate(group.cursor);
+    try std.testing.expect(!items[0].pressed and items[2].pressed);
+    group.multiple = true;
+    group.activate(0);
+    try std.testing.expect(items[2].pressed);
+    group.disabled = true;
+    group.activate(2);
+    try std.testing.expect(group.child(2, true).disabled and !group.child(2, true).focused and group.child(2, true).pressed.?);
+}

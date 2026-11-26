@@ -42,6 +42,7 @@
             zig fmt --check build.zig build.zig.zon src
             nixfmt --check flake.nix shell.nix
             zig build test
+            zig build test-explorer ${flags}
             SDL_VIDEODRIVER=dummy zig build explore ${flags} -- --smoke
           '';
           src = lib.fileset.toSource {

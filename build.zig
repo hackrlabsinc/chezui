@@ -28,4 +28,6 @@ pub fn build(b: *std.Build) void {
     b.step("explore", "Open the component explorer").dependOn(&run.step);
     const tests = b.addRunArtifact(b.addTest(.{ .root_module = ui }));
     b.step("test", "Test control interaction").dependOn(&tests.step);
+    const interaction_tests = b.addRunArtifact(b.addTest(.{ .root_module = app }));
+    b.step("test-explorer", "Test native explorer focus and activation").dependOn(&interaction_tests.step);
 }
