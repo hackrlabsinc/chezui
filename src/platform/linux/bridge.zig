@@ -7,6 +7,7 @@ pub extern fn chez_value_handler(handler: *const fn (*anyopaque, c_uint, f64) ca
 extern fn chez_node(parent: ?*Node, role: Role, name: [*:0]const u8, id: c_uint) *Node;
 extern fn chez_remove(parent: *Node, child: *Node) void;
 extern fn chez_state(node: *Node, enabled: bool, focused: bool, pressed: bool) void;
+extern fn chez_expanded(node: *Node, expanded: bool) void;
 extern fn chez_atspi_start(root: *Node, callback: *const fn (*anyopaque, c_uint) callconv(.c) bool, context: *anyopaque) bool;
 pub extern fn chez_atspi_dispatch() void;
 extern fn chez_atspi_stop(root: *Node) void;
@@ -40,6 +41,7 @@ pub fn add(parent: *Node, info: ui.AccessibleNode, id: c_uint) *Node {
     return child;
 }
 pub fn update(node: *Node, info: ui.AccessibleNode) void {
+    if (info.expanded) |open| chez_expanded(node, open);
     if (info.range) |r| chez_value(node, r.min, r.max, r.value, info.increment);
     chez_state(node, !info.disabled, info.focused, info.pressed orelse false);
 }

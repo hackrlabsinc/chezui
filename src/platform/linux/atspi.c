@@ -7,6 +7,7 @@ struct ChezAccessible {
   GPtrArray *children;
   unsigned id;
   bool enabled, focused, pressed, attached;
+  bool expandable, expanded;
 };
 typedef AtkObjectClass ChezAccessibleClass;
 static ChezAccessible *application;
@@ -122,6 +123,10 @@ static AtkStateSet *states(AtkObject *obj) {
   }
   if (node->focused)
     atk_state_set_add_state(set, ATK_STATE_FOCUSED);
+  if (node->expandable)
+    atk_state_set_add_state(set, ATK_STATE_EXPANDABLE);
+  if (node->expanded)
+    atk_state_set_add_state(set, ATK_STATE_EXPANDED);
   if (actionable(obj) && atk_object_get_role(obj) != ATK_ROLE_PUSH_BUTTON)
     atk_state_set_add_state(set, ATK_STATE_CHECKABLE);
   if (node->pressed)
@@ -199,6 +204,14 @@ void chez_state(ChezAccessible *node, bool enabled, bool focused,
     node->pressed = pressed;
     atk_object_notify_state_change(ATK_OBJECT(node), ATK_STATE_CHECKED,
                                    pressed);
+  }
+}
+void chez_expanded(ChezAccessible *node, bool expanded) {
+  node->expandable = true;
+  if (node->expanded != expanded) {
+    node->expanded = expanded;
+    atk_object_notify_state_change(ATK_OBJECT(node), ATK_STATE_EXPANDED,
+                                   expanded);
   }
 }
 static AtkObject *get_root(void) { return ATK_OBJECT(application); }

@@ -19,6 +19,7 @@ ChezAccessible *chez_node(ChezAccessible *parent, enum ChezRole role,
                           const char *name, unsigned id);
 void chez_remove(ChezAccessible *parent, ChezAccessible *child);
 void chez_state(ChezAccessible *node, bool enabled, bool focused, bool pressed);
+void chez_expanded(ChezAccessible *node, bool expanded);
 void chez_value(ChezAccessible *node, double min, double max, double current,
                 double increment);
 void chez_value_handler(void (*handler)(void *, unsigned, double));

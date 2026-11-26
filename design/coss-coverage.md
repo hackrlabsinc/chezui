@@ -1,4 +1,4 @@
-- [ ] [Accordion](https://coss.com/ui/docs/components/accordion.md): A set of collapsible panels with headings.
+- [x] [Accordion](https://coss.com/ui/docs/components/accordion.md): A set of collapsible panels with headings.
 - [ ] [Alert](https://coss.com/ui/docs/components/alert.md): A callout for displaying important information.
 - [ ] [Alert Dialog](https://coss.com/ui/docs/components/alert-dialog.md): A modal dialog that interrupts the user workflow for critical confirmations.
 - [ ] [Autocomplete](https://coss.com/ui/docs/components/autocomplete.md): An input that suggests options as you type.
@@ -10,7 +10,7 @@
 - [ ] [Card](https://coss.com/ui/docs/components/card.md): A content container for grouping related information.
 - [x] [Checkbox](https://coss.com/ui/docs/components/checkbox.md): A binary toggle input for selecting one or multiple options.
 - [x] [Checkbox Group](https://coss.com/ui/docs/components/checkbox-group.md): A collection of related checkboxes with group-level control.
-- [ ] [Collapsible](https://coss.com/ui/docs/components/collapsible.md): A component that toggles visibility of content sections.
+- [x] [Collapsible](https://coss.com/ui/docs/components/collapsible.md): A component that toggles visibility of content sections.
 - [ ] [Combobox](https://coss.com/ui/docs/components/combobox.md): An input combined with a list of predefined items to select.
 - [ ] [Command](https://coss.com/ui/docs/components/command.md): A command palette component built with Dialog and Autocomplete for searching and executing commands.
 - [ ] [Context Menu](https://coss.com/ui/docs/components/context-menu.md): A menu that appears at the pointer on right click or long press.

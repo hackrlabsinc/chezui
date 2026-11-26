@@ -9,6 +9,7 @@ pub const AccessibleNode = struct {
     disabled: bool,
     focused: bool,
     pressed: ?bool = null,
+    expanded: ?bool = null,
 };
 
 pub const Button = struct {

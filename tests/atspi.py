@@ -153,3 +153,29 @@ assert not state(meter, spi.STATE_FOCUSABLE)
 level.currentValue = 10
 assert level.currentValue == 72
 print("Cache usage: level bar, 72 of 100; read-only and excluded from keyboard focus")
+
+spi.Registry.registerEventListener(record, "object:state-changed:expanded")
+for page, header_name, content_name in [
+    ("Accordion", "Video", "Include video"),
+    ("Collapsible", "Clip metadata", "Show timecode"),
+]:
+    panel = specimen(page, page, spi.ROLE_GROUPING)
+    header = find(panel, header_name)
+    assert state(header, spi.STATE_EXPANDABLE) and not state(header, spi.STATE_EXPANDED)
+    subprocess.run(["xdotool", "key", "Tab", "Return"], check=True)
+    content = wait(lambda: find(header, content_name), "expanded body published")
+    wait(lambda: state(header, spi.STATE_EXPANDED), "header expanded")
+    subprocess.run(["xdotool", "key", "Tab"], check=True)
+    wait(lambda: state(content, spi.STATE_FOCUSED), "focus moved into body")
+    subprocess.run(["xdotool", "key", "Escape"], check=True)
+    wait(lambda: not state(header, spi.STATE_EXPANDED) and state(header, spi.STATE_FOCUSED), "focus restored after collapse")
+    assert find(header, content_name) is None
+    for flag in [1, 0]:
+        wait(lambda: ("object:state-changed:expanded", header_name, flag) in events, "expanded event")
+    print(f"{page}: Enter opens, Tab focuses {content_name}, Escape removes body and restores focus to {header_name}; expanded events 1→0")
+    if page == "Accordion":
+        subprocess.run(["xdotool", "key", "space", "Down", "space"], check=True)
+        audio = find(panel, "Audio")
+        wait(lambda: state(audio, spi.STATE_EXPANDED) and not state(header, spi.STATE_EXPANDED), "single-open accordion")
+        assert state(audio, spi.STATE_FOCUSED)
+spi.Registry.deregisterEventListener(record, "object:state-changed:expanded")

@@ -49,6 +49,8 @@ pub const Component = enum {
     checkbox_group,
     slider,
     meter,
+    accordion,
+    collapsible,
 
     pub fn title(kind: Component) [:0]const u8 {
         return switch (kind) {
@@ -61,6 +63,8 @@ pub const Component = enum {
             .checkbox_group => "Checkbox group",
             .slider => "Slider",
             .meter => "Meter",
+            .accordion => "Accordion",
+            .collapsible => "Collapsible",
             .checkbox => "Checkbox",
             .progress => "Progress",
             .badge => "Badge",
@@ -117,6 +121,12 @@ pub const Switch = struct {
 };
 
 pub const Button = @import("actions.zig").Button;
+pub const Accordion = @import("disclosure.zig").Accordion;
+pub const Collapsible = @import("disclosure.zig").Collapsible;
+pub const Transition = @import("motion.zig").Transition;
+test {
+    _ = @import("motion.zig");
+}
 pub const Range = @import("range.zig").Range;
 pub const Slider = @import("range.zig").Slider;
 pub const Meter = @import("range.zig").Meter;

@@ -12,9 +12,10 @@ const Canvas = struct {
     font: *s.TTF_Font,
     density: f32,
     shader: ?ShapeShader,
+    opacity: f32 = 1,
 
     fn color(c: Canvas, rgb: u24) void {
-        _ = s.SDL_SetRenderDrawColor(c.renderer, @truncate(rgb >> 16), @truncate(rgb >> 8), @truncate(rgb), 255);
+        _ = s.SDL_SetRenderDrawColor(c.renderer, @truncate(rgb >> 16), @truncate(rgb >> 8), @truncate(rgb), @intFromFloat(255 * c.opacity));
     }
 
     fn rect(r: Rect) s.SDL_FRect {
@@ -33,7 +34,7 @@ const Canvas = struct {
     pub fn rounded(c: Canvas, r: Rect, radius_px: i32, rgb: u24) void {
         const radius: f32 = @floatFromInt(radius_px);
         if (c.shader) |shader| {
-            if (shader.paint(c.renderer, rect(r), radius, rgb, c.density, 0, 1)) return;
+            if (shader.paint(c.renderer, rect(r), radius, rgb, c.density, 0, c.opacity)) return;
         }
         const h: f32 = @floatFromInt(r.h);
         const rows: usize = @intFromFloat(@ceil(h * c.density));
@@ -64,7 +65,7 @@ const Canvas = struct {
         _ = s.TTF_SetFontSize(c.font, size * c.density);
         const text_obj = s.TTF_CreateText(c.engine, c.font, label.ptr, label.len) orelse return;
         defer s.TTF_DestroyText(text_obj);
-        _ = s.TTF_SetTextColor(text_obj, @truncate(rgb >> 16), @truncate(rgb >> 8), @truncate(rgb), 255);
+        _ = s.TTF_SetTextColor(text_obj, @truncate(rgb >> 16), @truncate(rgb >> 8), @truncate(rgb), @intFromFloat(255 * c.opacity));
         var width: c_int = 0;
         var height: c_int = 0;
         _ = s.TTF_GetTextSize(text_obj, &width, &height);
@@ -95,6 +96,11 @@ const App = struct {
     quality: ui.RadioGroup = .{ .name = "Playback quality", .options = &.{} },
     overlays: ui.CheckboxGroup = .{ .name = "Viewer overlays", .options = &.{} },
     markers: usize = 0,
+    export_sections: [2]ui.Collapsible = .{ .{ .label = "Video" }, .{ .label = "Audio" } },
+    clip_details: [1]ui.Collapsible = .{.{ .label = "Clip metadata" }},
+    header_index: usize = 0,
+    in_body: bool = false,
+    details: [3]ui.Toggle = .{ .{ .label = "Include video", .pressed = true }, .{ .label = "Include audio", .pressed = true }, .{ .label = "Show timecode" } },
     opacity: ui.Slider = .{ .label = "Clip opacity", .range = .{ .value = 65 }, .step = 5 },
     storage: ui.Meter = .{ .label = "Cache usage", .range = .{ .value = 72 } },
     hover: [3]f32 = .{ 0, 0, 0 },
@@ -107,6 +113,7 @@ const App = struct {
         a.pointer_x = x;
         a.pointer_y = y;
         a.hovered = switch (kinds[a.page]) {
+            .accordion, .collapsible => a.hitDisclosure(x, y),
             .radio_group => a.quality.hit(a.specimen(), x, y),
             .checkbox_group => a.overlays.hit(a.specimen(), x, y),
             else => if (a.interactive() and a.specimen().contains(x, y)) 0 else null,
@@ -136,12 +143,62 @@ const App = struct {
     fn themeRect(a: App) Rect {
         return .{ .x = a.width - 172, .y = 16, .w = 148, .h = 32 };
     }
+    fn disclosurePage(a: App) bool {
+        return kinds[a.page] == .accordion or kinds[a.page] == .collapsible;
+    }
+    fn sections(a: *const App) []const ui.Collapsible {
+        return if (kinds[a.page] == .accordion) &a.export_sections else &a.clip_details;
+    }
+    fn layout(a: *const App, i: usize) Rect {
+        var y: i32 = 208;
+        for (a.sections()[0..i]) |section| y += section.height() + 4;
+        return .{ .x = 256, .y = y, .w = @min(576, a.width - 296), .h = 44 };
+    }
+    fn bodyButton(a: *const App, i: usize) Rect {
+        const h = a.layout(i);
+        const visible = a.sections()[i].visibleHeight();
+        return .{ .x = h.x + 14, .y = h.y + 44 + @divTrunc(visible, 8), .w = 152, .h = @min(36, @divTrunc(visible * 7, 8)) };
+    }
+    fn detailIndex(a: *const App, i: usize) usize {
+        return if (kinds[a.page] == .accordion) i else 2;
+    }
+    fn hitDisclosure(a: *const App, x: i32, y: i32) ?usize {
+        for (a.sections(), 0..) |section, i| {
+            if (a.layout(i).contains(x, y)) return i;
+            if (section.expanded and a.bodyButton(i).contains(x, y)) return 2 + i;
+        }
+        return null;
+    }
+    fn disclosureActivate(a: *App, i: usize, body: bool) void {
+        if (i >= a.sections().len) return;
+        a.focus = .specimen;
+        a.header_index = i;
+        a.in_body = body;
+        if (body) {
+            a.details[a.detailIndex(i)].activate();
+            return;
+        }
+        if (kinds[a.page] == .accordion) {
+            var group = ui.Accordion{ .sections = &a.export_sections };
+            group.activate(i);
+        } else a.clip_details[0].toggle();
+    }
+    fn disclosureHeight(a: *const App) i32 {
+        var h: i32 = 0;
+        for (a.sections()) |section| h += section.height() + 4;
+        return h;
+    }
 
     fn row(i: usize) Rect {
         return .{ .x = 16, .y = 120 + @as(i32, @intCast(i)) * 40, .w = 184, .h = 36 };
     }
 
     fn specimen(a: App) Rect {
+        if (a.disclosurePage()) {
+            var r = a.layout(0);
+            r.h = a.disclosureHeight();
+            return r;
+        }
         if (a.rangePage()) return .{ .x = 260, .y = 246, .w = @min(564, a.width - 308), .h = if (kinds[a.page] == .slider) 36 else 10 };
         if (a.choicePage()) return .{ .x = 252, .y = 232, .w = @min(576, a.width - 288), .h = 132 };
         const w: i32 = switch (kinds[a.page]) {
@@ -152,14 +209,14 @@ const App = struct {
             .badge => 76,
             .button, .toggle => 118,
             .toggle_group => 212,
-            .radio_group, .checkbox_group, .slider, .meter => unreachable,
+            .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
         };
         const h: i32 = switch (kinds[a.page]) {
             .switch_control, .checkbox => 24,
             .progress => 8,
             .badge => 28,
             .segmented_control, .button, .toggle, .toggle_group => 38,
-            .radio_group, .checkbox_group, .slider, .meter => unreachable,
+            .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
         };
         return .{ .x = @min(a.width - 48, 824) - w, .y = 224 - @divTrunc(h, 2), .w = w, .h = h };
     }
@@ -186,10 +243,11 @@ const App = struct {
         c.text(240, 22, "Component explorer", theme.muted);
         c.typeAt(240, 85, kinds[a.page].title(), theme.ink, 32, false);
         c.text(240, 154, "Preview", theme.muted);
-        const surface = Rect{ .x = 240, .y = 184, .w = @min(608, a.width - 264), .h = if (a.choicePage()) 192 else if (a.rangePage()) 128 else 80 };
+        const surface = Rect{ .x = 240, .y = 184, .w = @min(608, a.width - 264), .h = if (a.disclosurePage()) a.disclosureHeight() + 44 else if (a.choicePage()) 192 else if (a.rangePage()) 128 else 80 };
         c.shadow(surface, 12, 4, 3, theme);
         c.rounded(surface, 12, theme.panel);
-        c.text(260, 214, switch (kinds[a.page]) {
+        if (!a.disclosurePage()) c.text(260, 214, switch (kinds[a.page]) {
+            .accordion, .collapsible => unreachable,
             .switch_control => "Show guides",
             .checkbox => "Snap to grid",
             .progress => "Exporting",
@@ -219,6 +277,16 @@ const App = struct {
             .checkbox_group => a.overlays.drawHovered(c, a.specimen(), theme, a.focus == .specimen, &a.hover),
             .slider => a.opacity.draw(c, a.specimen(), interactive_theme, a.focus == .specimen),
             .meter => a.storage.draw(c, a.specimen(), theme),
+            .accordion, .collapsible => for (a.sections(), 0..) |section, i| {
+                const focused = a.focus == .specimen and a.header_index == i;
+                section.draw(c, a.layout(i), theme, focused and !a.in_body, a.hover[i]);
+                const body = a.bodyButton(i);
+                if (body.h >= 18) {
+                    var faded = c;
+                    faded.opacity = section.reveal.value;
+                    a.details[a.detailIndex(i)].draw(faded, body, theme, focused and a.in_body);
+                }
+            },
         }
         if (a.rangePage()) {
             var buffer: [32]u8 = undefined;
@@ -234,7 +302,7 @@ const App = struct {
             .specimen => a.specimen(),
         };
         c.color(theme.ink);
-        if (!((a.actionPage() or a.choicePage() or a.rangePage()) and a.focus == .specimen)) _ = s.SDL_RenderRect(c.renderer, &Canvas.rect(.{ .x = focused.x - 3, .y = focused.y - 3, .w = focused.w + 6, .h = focused.h + 6 }));
+        if (!((a.disclosurePage() or a.actionPage() or a.choicePage() or a.rangePage()) and a.focus == .specimen)) _ = s.SDL_RenderRect(c.renderer, &Canvas.rect(.{ .x = focused.x - 3, .y = focused.y - 3, .w = focused.w + 6, .h = focused.h + 6 }));
         if (a.actionPage() and a.height >= 580) {
             c.text(240, 298, "States", theme.muted);
             for ([_][:0]const u8{ "Default", "Focused", "Pressed", "Disabled" }, 0..) |label, i| {
@@ -267,6 +335,10 @@ const App = struct {
             a.focus = .appearance;
             a.appearance.click(a.themeRect(), x, y);
         } else if (a.interactive() and a.specimen().contains(x, y)) {
+            if (a.disclosurePage()) {
+                if (a.hitDisclosure(x, y)) |hit| a.disclosureActivate(hit % 2, hit >= 2);
+                return;
+            }
             if (kinds[a.page] == .radio_group and !a.quality.click(a.specimen(), x, y)) return;
             if (kinds[a.page] == .checkbox_group and !a.overlays.click(a.specimen(), x, y)) return;
             a.focus = .specimen;
@@ -280,17 +352,68 @@ const App = struct {
                 .toggle => a.bold.activate(),
                 .toggle_group => a.alignment.click(a.specimen(), x, y),
                 .progress, .badge => {},
-                .radio_group, .checkbox_group, .slider, .meter => {},
+                .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => {},
             }
         }
     }
 
     fn key(a: *App, code: s.SDL_Keycode, shift: bool) void {
+        if (a.disclosurePage() and a.focus == .specimen) {
+            const i = a.header_index;
+            const sections_list = a.sections();
+            switch (code) {
+                s.SDLK_TAB => {
+                    if (!shift and !a.in_body and sections_list[i].expanded) {
+                        a.in_body = true;
+                        return;
+                    }
+                    if (shift and a.in_body) {
+                        a.in_body = false;
+                        return;
+                    }
+                    if (!shift and i + 1 < sections_list.len) {
+                        a.header_index += 1;
+                        a.in_body = false;
+                        return;
+                    }
+                    if (shift and i > 0) {
+                        a.header_index -= 1;
+                        a.in_body = sections_list[i - 1].expanded;
+                        return;
+                    }
+                },
+                s.SDLK_SPACE, s.SDLK_RETURN => {
+                    a.disclosureActivate(i, a.in_body);
+                    return;
+                },
+                s.SDLK_ESCAPE => {
+                    if (sections_list[i].expanded) a.disclosureActivate(i, false);
+                    return;
+                },
+                s.SDLK_UP, s.SDLK_DOWN, s.SDLK_HOME, s.SDLK_END => {
+                    if (!a.in_body) {
+                        const n = sections_list.len;
+                        a.header_index = switch (code) {
+                            s.SDLK_HOME => 0,
+                            s.SDLK_END => n - 1,
+                            s.SDLK_UP => (i + n - 1) % n,
+                            else => (i + 1) % n,
+                        };
+                    }
+                    return;
+                },
+                else => {},
+            }
+        }
         if (code == s.SDLK_TAB) {
             a.button.down = false;
             if (kinds[a.page] == .checkbox_group and a.focus == .specimen and a.overlays.move(!shift, false)) return;
             a.focus = @fromBackingInt(@intCast((@as(usize, @backingInt(a.focus)) + (if (shift) @as(usize, 2) else 1)) % 3));
             if (a.focus == .specimen and !a.interactive()) a.focus = if (shift) .catalog else .appearance;
+            if (a.disclosurePage() and a.focus == .specimen) {
+                a.header_index = if (shift) a.sections().len - 1 else 0;
+                a.in_body = shift and a.sections()[a.header_index].expanded;
+            }
             if (a.focus == .specimen and kinds[a.page] == .checkbox_group) {
                 a.overlays.cursor = if (shift) a.overlays.options.len - 1 else 0;
                 if (a.overlays.options[a.overlays.cursor].disabled) _ = a.overlays.move(!shift, true);
@@ -316,7 +439,11 @@ const App = struct {
         if (!back and !activate and code != s.SDLK_RIGHT and code != s.SDLK_DOWN) return;
         switch (a.focus) {
             .catalog => if (activate) {
-                if (a.interactive()) a.focus = .specimen;
+                if (a.interactive()) {
+                    a.focus = .specimen;
+                    a.header_index = 0;
+                    a.in_body = false;
+                }
             } else {
                 a.page = (a.page + (if (back) kinds.len - 1 else @as(usize, 1))) % kinds.len;
             },
@@ -334,7 +461,7 @@ const App = struct {
                 .checkbox_group => {
                     if (activate) _ = a.overlays.activate(a.overlays.cursor) else _ = a.overlays.move(!back, true);
                 },
-                .progress, .badge, .slider, .meter => {},
+                .accordion, .collapsible, .progress, .badge, .slider, .meter => {},
             },
         }
     }
@@ -363,6 +490,7 @@ const ExplorerAccess = struct {
     page: ?usize = null,
     specimen: ?*access.Node = null,
     children: [3]*access.Node = undefined,
+    panels: [2]?*access.Node = .{ null, null },
     theme: [2]*access.Node,
     const control_id = 100;
     const theme_id = 200;
@@ -399,6 +527,7 @@ const ExplorerAccess = struct {
         const changed = a.page != app.page;
         if (changed) {
             if (a.specimen) |old| access.remove(a.tree.window, old);
+            a.panels = .{ null, null };
             a.page = app.page;
             a.specimen = access.add(a.tree.window, info, control_id);
         }
@@ -407,6 +536,7 @@ const ExplorerAccess = struct {
             .toggle_group => app.alignment.items.len,
             .radio_group => app.quality.options.len,
             .checkbox_group => app.overlays.options.len,
+            .accordion, .collapsible => app.sections().len,
             else => 0,
         };
         for (0..count) |i| {
@@ -414,9 +544,19 @@ const ExplorerAccess = struct {
                 .toggle_group => app.alignment.child(i, focused),
                 .radio_group => app.quality.child(i, focused),
                 .checkbox_group => app.overlays.child(i, focused),
+                .accordion, .collapsible => app.sections()[i].node(focused and app.header_index == i and !app.in_body),
                 else => unreachable,
             };
             if (changed) a.children[i] = access.add(a.specimen.?, child, @intCast(control_id + 1 + i)) else access.update(a.children[i], child);
+            if (app.disclosurePage()) {
+                if (app.sections()[i].expanded) {
+                    const detail = app.details[app.detailIndex(i)].node(focused and app.header_index == i and app.in_body);
+                    if (a.panels[i]) |panel| access.update(panel, detail) else a.panels[i] = access.add(a.children[i], detail, @intCast(control_id + 10 + i));
+                } else if (a.panels[i]) |panel| {
+                    access.remove(a.children[i], panel);
+                    a.panels[i] = null;
+                }
+            }
         }
     }
     fn setValue(ptr: *anyopaque, id: c_uint, value: f64) callconv(.c) void {
@@ -448,6 +588,11 @@ const ExplorerAccess = struct {
             const applied = if (kinds[app.page] == .radio_group) app.quality.activate(i) else app.overlays.activate(i);
             if (!applied) return false;
             app.focus = .specimen;
+        } else if (app.disclosurePage() and id > control_id) {
+            const body = id >= control_id + 10;
+            const i = id - control_id - if (body) @as(c_uint, 10) else 1;
+            if (i >= app.sections().len or (body and !app.sections()[i].expanded)) return false;
+            app.disclosureActivate(i, body);
         } else return false;
         var event = std.mem.zeroes(s.SDL_Event);
         event.type = s.SDL_EVENT_USER;
@@ -489,6 +634,7 @@ pub fn main(init: std.process.Init) !void {
                 break;
             }
         } else return error.UnknownComponent;
+        if (args.len >= 9 and app.disclosurePage() and std.mem.eql(u8, args[8], "open")) app.disclosureActivate(0, false);
     }
     var canvas: Canvas = .{ .renderer = renderer, .font = font, .engine = engine, .density = 1, .shader = shader };
     std.debug.print("Renderer: {s}, rounded shader: {}\n", .{ s.SDL_GetRendererName(renderer), shader != null });
@@ -547,7 +693,16 @@ pub fn main(init: std.process.Init) !void {
         last_row = hover_row;
         const now = s.SDL_GetTicks();
         const before = app.hover;
-        const animating = app.animate(now - previous);
+        var animating = app.animate(now - previous);
+        if (app.disclosurePage()) {
+            const sections_list: []ui.Collapsible = if (kinds[app.page] == .accordion) &app.export_sections else &app.clip_details;
+            for (sections_list) |*section| {
+                const old = section.reveal.value;
+                const moving = section.advance(now - previous, app.reduced_motion or capture);
+                animating = animating or moving;
+                dirty = dirty or old != section.reveal.value;
+            }
+        }
         dirty = dirty or !std.mem.eql(f32, &before, &app.hover);
         previous = now;
         const present = dirty and (capture or last_present == 0 or now - last_present >= 16);
