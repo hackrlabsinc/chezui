@@ -12,6 +12,21 @@ zig build explore
 
 If SDL3 is outside the system include or library path, pass `-Dsdl-include=/path/to/include -Dsdl-lib=/path/to/lib`. On NixOS, run `nix-shell --run chezui-explore`.
 
+### Pinned Nix environment
+
+With flakes enabled, run `nix run .` to launch the packaged explorer, or `nix build` to produce `result/bin/chezui-explorer`. `nix develop` opens a shell with Zig, SDL3, and the formatters. With nix-direnv and a direnv shell hook installed, run `direnv allow` once in your checkout instead.
+
+From the repository root:
+
+| Command | Purpose |
+| --- | --- |
+| `nix run .#dev` | Launch the explorer from source |
+| `nix run .#build` | Build into `zig-out` |
+| `nix run .#test` | Run library tests |
+| `nix run .#fmt` / `.#fmt-check` | Format or check Zig and Nix files |
+| `nix run .#check` | Check formatting, test, and render each component headlessly |
+| `nix flake check` | Build and verify the package in the Nix sandbox |
+
 Select a component in the sidebar to try it. Tab and Shift+Tab move focus between the catalog, the specimen, and the theme selector. Arrow keys change selections; Space or Enter activates the focused control.
 
 ## Develop
