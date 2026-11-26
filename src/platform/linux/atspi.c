@@ -216,7 +216,8 @@ static AtkStateSet *states(AtkObject *obj) {
   }
   if (node->focused)
     atk_state_set_add_state(set, ATK_STATE_FOCUSED);
-  if (atk_object_get_role(obj) == ATK_ROLE_DIALOG)
+  if (atk_object_get_role(obj) == ATK_ROLE_DIALOG ||
+      atk_object_get_role(obj) == ATK_ROLE_ALERT)
     atk_state_set_add_state(set, ATK_STATE_MODAL);
   if (node->required)
     atk_state_set_add_state(set, ATK_STATE_REQUIRED);
@@ -270,7 +271,8 @@ ChezAccessible *chez_node(ChezAccessible *parent, enum ChezRole role,
       ATK_ROLE_PAGE_TAB_LIST, ATK_ROLE_PAGE_TAB,      ATK_ROLE_PANEL,
       ATK_ROLE_LABEL,         ATK_ROLE_ENTRY,         ATK_ROLE_SPIN_BUTTON,
       ATK_ROLE_FORM,          ATK_ROLE_COMBO_BOX,     ATK_ROLE_LIST_BOX,
-      ATK_ROLE_LIST_ITEM,     ATK_ROLE_COMBO_BOX,     ATK_ROLE_DIALOG};
+      ATK_ROLE_LIST_ITEM,     ATK_ROLE_COMBO_BOX,     ATK_ROLE_DIALOG,
+      ATK_ROLE_ALERT};
   ChezAccessible *node = g_object_new(
       role == CHEZ_SLIDER || role == CHEZ_METER || role == CHEZ_SPIN_BUTTON
           ? chez_range_get_type()

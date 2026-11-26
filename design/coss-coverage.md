@@ -1,6 +1,6 @@
 - [x] [Accordion](https://coss.com/ui/docs/components/accordion.md): A set of collapsible panels with headings.
 - [ ] [Alert](https://coss.com/ui/docs/components/alert.md): A callout for displaying important information.
-- [ ] [Alert Dialog](https://coss.com/ui/docs/components/alert-dialog.md): A modal dialog that interrupts the user workflow for critical confirmations.
+- [x] [Alert Dialog](https://coss.com/ui/docs/components/alert-dialog.md): A modal dialog that interrupts the user workflow for critical confirmations.
 - [x] [Autocomplete](https://coss.com/ui/docs/components/autocomplete.md): An input that suggests options as you type.
 - [ ] [Avatar](https://coss.com/ui/docs/components/avatar.md): A visual representation of a user or entity.
 - [x] [Badge](https://coss.com/ui/docs/components/badge.md): A small status indicator or label component.

@@ -1,7 +1,7 @@
 const ui = @import("chezui");
 
 pub const Node = opaque {};
-pub const Role = enum(c_int) { application, window, group, button, toggle, radio, checkbox, slider, meter, tab_list, tab, tab_panel, label, entry, spin_button, form, select, list_box, option, combobox, dialog };
+pub const Role = enum(c_int) { application, window, group, button, toggle, radio, checkbox, slider, meter, tab_list, tab, tab_panel, label, entry, spin_button, form, select, list_box, option, combobox, dialog, alert_dialog };
 pub extern fn chez_description(node: *Node, text: [*:0]const u8) void;
 pub extern fn chez_text(node: *Node, text: [*:0]const u8, caret: c_int) void;
 pub extern fn chez_multiline_text(node: *Node, text: [*:0]const u8, caret: c_int) void;
@@ -53,6 +53,7 @@ pub fn add(parent: *Node, info: ui.AccessibleNode, id: c_uint) *Node {
         .option => .option,
         .combobox => .combobox,
         .dialog => .dialog,
+        .alert_dialog => .alert_dialog,
     };
     const child = chez_node(parent, role, info.name.ptr, id);
     update(child, info);

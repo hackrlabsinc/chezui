@@ -120,6 +120,10 @@ const App = struct {
     overlays: ui.CheckboxGroup = .{ .name = "Viewer overlays", .options = &.{} },
     markers: usize = 0,
     settings: ui.Dialog = .{ .title = "Viewer settings" },
+    clear_alert: ui.AlertDialog = ui.AlertDialog.init("Clear timeline markers?", "This removes all markers from the timeline.", "Clear markers"),
+    clear_trigger: ui.Button = .{ .label = "Clear markers" },
+    has_markers: bool = true,
+    pressed_modal: ?usize = null,
     settings_trigger: ui.Button = .{ .label = "Edit settings" },
     guides: ui.Toggle = .{ .label = "Show safe margins" },
     done: ui.Button = .{ .label = "Done" },
@@ -182,25 +186,46 @@ const App = struct {
     fn viewport(a: *const App) Rect {
         return .{ .x = 0, .y = 0, .w = a.width, .h = a.height };
     }
-    fn settingsBounds(a: *const App) Rect {
-        return a.settings.bounds(a.viewport(), 352, 166);
+    fn modalPage(a: *const App) bool {
+        return kinds[a.page] == .dialog or kinds[a.page] == .alert_dialog;
     }
-    fn dialogControl(a: *const App, i: usize) Rect {
-        const r = a.settingsBounds();
+    fn currentDialog(a: *App) *ui.Dialog {
+        return if (kinds[a.page] == .alert_dialog) &a.clear_alert.dialog else &a.settings;
+    }
+    fn openDialog(a: *App) void {
+        a.pressed_modal = null;
+        if (kinds[a.page] == .alert_dialog) a.clear_alert.open() else a.settings.open(0);
+    }
+    fn markerStatus(a: *const App) [:0]const u8 {
+        return if (a.has_markers) "3 timeline markers" else "0 timeline markers";
+    }
+    fn modalBounds(a: *App) Rect {
+        if (kinds[a.page] == .alert_dialog) return a.currentDialog().bounds(a.viewport(), 388, 160);
+        return a.currentDialog().bounds(a.viewport(), 352, 166);
+    }
+    fn dialogControl(a: *App, i: usize) Rect {
+        const r = a.modalBounds();
+        if (kinds[a.page] == .alert_dialog) return .{ .x = r.x + r.w - if (i == 0) @as(i32, 234) else 138, .y = r.y + r.h - 58, .w = if (i == 0) 86 else 116, .h = 36 };
         return if (i == 0) .{ .x = r.x + 22, .y = r.y + 54, .w = 168, .h = 36 } else .{ .x = r.x + r.w - 106, .y = r.y + r.h - 58, .w = 84, .h = 36 };
     }
-    fn closeSettings(a: *App) void {
-        a.settings.close();
+    fn dismissDialog(a: *App) void {
+        a.pressed_modal = null;
+        a.currentDialog().close();
         a.focus = .specimen;
     }
     fn dialogAction(a: *App, i: usize) void {
-        a.settings.focus = i;
-        if (i == 0) a.guides.activate() else a.closeSettings();
+        if (kinds[a.page] == .alert_dialog) {
+            if (a.clear_alert.choose(if (i == 0) .cancel else .confirm)) a.has_markers = false;
+            a.focus = .specimen;
+            return;
+        }
+        a.currentDialog().focus = i;
+        if (i == 0) a.guides.activate() else a.dismissDialog();
     }
     fn pointer(a: *App, x: i32, y: i32) bool {
         a.pointer_x = x;
         a.pointer_y = y;
-        if (a.settings.opened) {
+        if (a.currentDialog().opened) {
             a.hovered = for (0..2) |i| {
                 if (a.dialogControl(i).contains(x, y)) break i;
             } else null;
@@ -325,7 +350,7 @@ const App = struct {
             .checkbox => 24,
             .progress => 128,
             .badge => 76,
-            .button, .toggle, .dialog => 118,
+            .button, .toggle, .dialog, .alert_dialog => 118,
             .toggle_group => 212,
             .form, .fieldset, .field, .input_group, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
         };
@@ -335,7 +360,7 @@ const App = struct {
             .switch_control, .checkbox => 24,
             .progress => 8,
             .badge => 28,
-            .segmented_control, .button, .toggle, .toggle_group, .dialog => 38,
+            .segmented_control, .button, .toggle, .toggle_group, .dialog, .alert_dialog => 38,
             .form, .fieldset, .field, .input_group, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
         };
         return .{ .x = @min(a.width - 48, 824) - w, .y = 224 - @divTrunc(h, 2), .w = w, .h = h };
@@ -397,6 +422,7 @@ const App = struct {
             .segmented_control => "View",
             .button => if (a.markers == 0) "Markers" else "Marker added",
             .dialog => "Viewer preferences",
+            .alert_dialog => a.markerStatus(),
             .toggle => "Text style",
             .toggle_group => "Alignment",
             .radio_group => a.quality.name,
@@ -419,7 +445,8 @@ const App = struct {
             .progress => (ui.Progress{ .fraction = 0.62 }).draw(c, a.specimen(), theme),
             .badge => (ui.Badge{ .label = "In review" }).draw(c, a.specimen(), theme),
             .button => a.button.draw(c, a.specimen(), interactive_theme, a.focus == .specimen),
-            .dialog => a.settings_trigger.draw(c, a.specimen(), theme, a.focus == .specimen and a.keyboard_focus and !a.settings.opened),
+            .dialog => a.settings_trigger.draw(c, a.specimen(), theme, a.focus == .specimen and a.keyboard_focus and !a.currentDialog().opened),
+            .alert_dialog => a.clear_trigger.draw(c, a.specimen(), theme, a.focus == .specimen and a.keyboard_focus and !a.currentDialog().opened),
             .toggle => a.bold.draw(c, a.specimen(), interactive_theme, a.focus == .specimen),
             .toggle_group => a.alignment.draw(c, a.specimen(), interactive_theme, a.focus == .specimen),
             .radio_group => a.quality.drawHovered(c, a.specimen(), theme, a.focus == .specimen, &a.hover),
@@ -520,27 +547,39 @@ const App = struct {
             popup_canvas.opacity = a.suggestions().picker.reveal.value;
             a.suggestions().drawPopup(popup_canvas, a.suggestions().popup(a.specimen(), a.height - 8), theme);
         }
-        if (kinds[a.page] == .dialog and a.settings.reveal.value > 0) {
-            a.settings.drawSurface(c, a.viewport(), a.settingsBounds(), theme);
+        if (a.modalPage() and a.currentDialog().reveal.value > 0) {
+            a.currentDialog().drawSurface(c, a.viewport(), a.modalBounds(), theme);
             var modal = c;
-            modal.opacity *= a.settings.reveal.value;
+            modal.opacity *= a.currentDialog().reveal.value;
+            if (kinds[a.page] == .alert_dialog) {
+                const r = a.modalBounds();
+                modal.text(r.x + 22, r.y + 52, a.clear_alert.description, theme.muted);
+                const focus = a.keyboard_focus and a.currentDialog().opened;
+                a.clear_alert.cancel_button.draw(modal, a.dialogControl(0), theme, focus and a.currentDialog().focus == 0);
+                var destructive = theme;
+                destructive.accent = theme.destructive;
+                a.clear_alert.confirm_button.draw(modal, a.dialogControl(1), destructive, focus and a.currentDialog().focus == 1);
+                return;
+            }
             var tint = theme;
             tint.raised = ui.blend(theme.raised, theme.ink, a.hover[0] * 0.12);
-            a.guides.draw(modal, a.dialogControl(0), tint, a.settings.opened and a.keyboard_focus and a.settings.focus == 0);
+            a.guides.draw(modal, a.dialogControl(0), tint, a.currentDialog().opened and a.keyboard_focus and a.currentDialog().focus == 0);
             tint = theme;
             tint.accent = ui.blend(theme.accent, theme.on_accent, a.hover[1] * 0.09);
-            a.done.draw(modal, a.dialogControl(1), tint, a.settings.opened and a.keyboard_focus and a.settings.focus == 1);
+            a.done.draw(modal, a.dialogControl(1), tint, a.currentDialog().opened and a.keyboard_focus and a.currentDialog().focus == 1);
         }
     }
 
     fn click(a: *App, x: i32, y: i32) void {
-        if (a.settings.opened) {
+        if (a.currentDialog().opened) {
             a.keyboard_focus = false;
             for (0..2) |i| if (a.dialogControl(i).contains(x, y)) {
-                a.dialogAction(i);
+                if (a.pressed_modal == i) a.dialogAction(i);
+                a.pressed_modal = null;
                 return;
             };
-            if (!a.settingsBounds().contains(x, y)) a.closeSettings();
+            a.pressed_modal = null;
+            if (kinds[a.page] != .alert_dialog and !a.modalBounds().contains(x, y)) a.dismissDialog();
             return;
         }
         if (a.suggestionPage() and a.suggestions().picker.opened) {
@@ -625,7 +664,7 @@ const App = struct {
                 .checkbox => a.checkbox.activate(),
                 .form, .fieldset, .field => {},
                 .select => a.preview_scale.open(),
-                .dialog => a.settings.open(0),
+                .dialog, .alert_dialog => a.openDialog(),
                 .autocomplete, .combobox => {
                     a.suggestions().open();
                     a.browsing_suggestions = false;
@@ -654,12 +693,12 @@ const App = struct {
     }
 
     fn key(a: *App, code: s.SDL_Keycode, shift: bool) void {
-        if (a.settings.opened) {
+        if (a.currentDialog().opened) {
             a.keyboard_focus = true;
             switch (code) {
-                s.SDLK_ESCAPE => a.closeSettings(),
-                s.SDLK_TAB => a.settings.traverse(shift, 2),
-                s.SDLK_SPACE, s.SDLK_RETURN => a.dialogAction(a.settings.focus),
+                s.SDLK_ESCAPE => a.dismissDialog(),
+                s.SDLK_TAB => a.currentDialog().traverse(shift, 2),
+                s.SDLK_SPACE, s.SDLK_RETURN => a.dialogAction(a.currentDialog().focus),
                 else => {},
             }
             return;
@@ -921,7 +960,7 @@ const App = struct {
                 .switch_control => if (activate) a.toggle.activate(),
                 .checkbox => if (activate) a.checkbox.activate(),
                 .button => if (activate) a.button.begin(),
-                .dialog => if (activate) a.settings.open(0),
+                .dialog, .alert_dialog => if (activate) a.openDialog(),
                 .toggle => if (activate) a.bold.activate(),
                 .toggle_group => if (activate) a.alignment.activate(a.alignment.cursor) else a.alignment.move(!back),
                 .radio_group => {
@@ -990,7 +1029,7 @@ const ExplorerAccess = struct {
         return a;
     }
     fn sync(a: *ExplorerAccess, app: *App, window_focused: bool) void {
-        const covered = app.settings.opened;
+        const covered = app.currentDialog().opened;
         const focused = !covered and window_focused and app.focus == .specimen;
         for (kinds, 0..) |kind, i| {
             var n = control(kind.title(), window_focused and !covered and app.focus == .catalog and i == app.page, i == app.page);
@@ -1006,8 +1045,8 @@ const ExplorerAccess = struct {
             .select => app.preview_scale.node(focused),
             .autocomplete, .combobox => .{ .name = app.suggestions().picker.name, .role = .combobox, .expanded = app.suggestions().picker.opened, .focused = focused and !app.browsing_suggestions, .disabled = false },
             .button => app.button.node(focused),
-            .dialog => blk: {
-                var n = app.settings_trigger.node(focused);
+            .alert_dialog, .dialog => blk: {
+                var n = if (kinds[app.page] == .alert_dialog) app.clear_trigger.node(focused) else app.settings_trigger.node(focused);
                 n.disabled = covered;
                 break :blk n;
             },
@@ -1055,10 +1094,17 @@ const ExplorerAccess = struct {
             a.specimen = access.add(a.tree.window, info, control_id);
         }
         access.update(a.specimen.?, info);
+        if (kinds[app.page] == .alert_dialog) access.chez_description(a.specimen.?, app.markerStatus().ptr);
         if (covered) {
             const fresh = a.modal == null;
-            if (fresh) a.modal = access.add(a.tree.window, app.settings.node(), 0);
-            const nodes = [_]ui.AccessibleNode{ app.guides.node(window_focused and app.settings.focus == 0), app.done.node(window_focused and app.settings.focus == 1) };
+            const alert = kinds[app.page] == .alert_dialog;
+            if (fresh) {
+                a.modal = access.add(a.tree.window, if (alert) app.clear_alert.node() else app.currentDialog().node(), 0);
+                if (alert) access.chez_description(a.modal.?, app.clear_alert.description.ptr);
+            }
+            const first = window_focused and app.currentDialog().focus == 0;
+            const second = window_focused and app.currentDialog().focus == 1;
+            const nodes = [_]ui.AccessibleNode{ if (alert) app.clear_alert.cancel_button.node(first) else app.guides.node(first), if (alert) app.clear_alert.confirm_button.node(second) else app.done.node(second) };
             for (nodes, 0..) |n, i| {
                 if (fresh) a.modal_controls[i] = access.add(a.modal.?, n, @intCast(300 + i)) else access.update(a.modal_controls[i], n);
             }
@@ -1202,7 +1248,7 @@ const ExplorerAccess = struct {
     }
     fn activate(ptr: *anyopaque, id: c_uint) callconv(.c) bool {
         const app: *App = @ptrCast(@alignCast(ptr));
-        if (app.settings.opened) {
+        if (app.currentDialog().opened) {
             if (id < 300 or id > 301) return false;
             app.dialogAction(id - 300);
         } else if (id >= 1 and id <= kinds.len) {
@@ -1303,9 +1349,9 @@ pub fn main(init: std.process.Init) !void {
             }
         } else return error.UnknownComponent;
         if (args.len >= 9 and app.disclosurePage() and std.mem.eql(u8, args[8], "open")) app.disclosureActivate(0, false);
-        if (args.len >= 9 and kinds[app.page] == .dialog and std.mem.eql(u8, args[8], "open")) {
+        if (args.len >= 9 and app.modalPage() and std.mem.eql(u8, args[8], "open")) {
             app.focus = .specimen;
-            app.settings.open(0);
+            app.openDialog();
         }
         if (args.len >= 9 and kinds[app.page] == .select and std.mem.eql(u8, args[8], "open")) {
             app.focus = .specimen;
@@ -1406,10 +1452,10 @@ pub fn main(init: std.process.Init) !void {
         const now = s.SDL_GetTicks();
         const before = app.hover;
         var animating = app.animate(now - previous);
-        if (kinds[app.page] == .dialog) {
-            const old = app.settings.reveal.value;
-            const moving = app.settings.advance(now - previous, app.reduced_motion or capture);
-            dirty = dirty or old != app.settings.reveal.value;
+        if (app.modalPage()) {
+            const old = app.currentDialog().reveal.value;
+            const moving = app.currentDialog().advance(now - previous, app.reduced_motion or capture);
+            dirty = dirty or old != app.currentDialog().reveal.value;
             animating = animating or moving;
         }
         if (kinds[app.page] == .select or app.suggestionPage()) {
@@ -1486,7 +1532,7 @@ pub fn main(init: std.process.Init) !void {
             else => false,
         };
         switch (event.type) {
-            s.SDL_EVENT_MOUSE_WHEEL => if (!app.settings.opened and app.pointer_x >= 0 and app.pointer_x < 212 and event.wheel.y != 0) {
+            s.SDL_EVENT_MOUSE_WHEEL => if (!app.currentDialog().opened and app.pointer_x >= 0 and app.pointer_x < 212 and event.wheel.y != 0) {
                 const old = app.first_row;
                 app.first_row = if (event.wheel.y > 0) old -| 1 else @min(old + 1, kinds.len - app.capacity());
                 dirty = dirty or old != app.first_row;
@@ -1533,6 +1579,7 @@ pub fn main(init: std.process.Init) !void {
             } else if (!event.key.repeat or ((app.textPage() or kinds[app.page] == .slider) and app.focus == .specimen and event.key.key != s.SDLK_TAB)) app.key(event.key.key, event.key.mod & s.SDL_KMOD_SHIFT != 0),
             s.SDL_EVENT_KEY_UP => app.keyUp(event.key.key),
             s.SDL_EVENT_WINDOW_FOCUS_LOST => {
+                app.pressed_modal = null;
                 app.suggestions().cancel();
                 app.browsing_suggestions = false;
                 app.preview_scale.cancel();
@@ -1544,7 +1591,11 @@ pub fn main(init: std.process.Init) !void {
                 app.opacity.dragging = false;
                 _ = s.SDL_CaptureMouse(false);
             },
-            s.SDL_EVENT_MOUSE_BUTTON_DOWN => if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .button) {
+            s.SDL_EVENT_MOUSE_BUTTON_DOWN => if (event.button.button == s.SDL_BUTTON_LEFT and app.currentDialog().opened and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
+                app.pressed_modal = for (0..2) |i| {
+                    if (app.dialogControl(i).contains(@intFromFloat(event.button.x), @intFromFloat(event.button.y))) break i;
+                } else null;
+            } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .button) {
                 if (s.SDL_ConvertEventToRenderCoordinates(renderer, &event) and app.specimen().contains(@intFromFloat(@floor(event.button.x)), @intFromFloat(@floor(event.button.y)))) {
                     app.button.begin();
                     app.focus = .specimen;

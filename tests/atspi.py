@@ -431,3 +431,26 @@ dialog = wait(lambda: find(window, "Viewer settings"), "accessible trigger reope
 activate(find(dialog, "Done"))
 wait(lambda: find(window, "Viewer settings") is None and state(trigger, spi.STATE_FOCUSED), "Done restores trigger")
 print("Viewer settings: Enter opens modal dialog; Tab/Shift+Tab wrap both ways; background actions disabled; Escape and Done restore Edit settings focus")
+
+trigger = specimen("Alert dialog", "Clear markers", spi.ROLE_PUSH_BUTTON)
+assert trigger.description == "3 timeline markers"
+subprocess.run(["xdotool", "key", "Tab", "Return"], check=True)
+alert = wait(lambda: find(window, "Clear timeline markers?"), "keyboard opens alert")
+assert alert.getRole() == spi.ROLE_ALERT and state(alert, spi.STATE_MODAL)
+assert alert.description == "This removes all markers from the timeline."
+cancel, confirm = list(alert)
+assert [cancel.name, confirm.name] == ["Cancel", "Clear markers"]
+wait(lambda: state(cancel, spi.STATE_FOCUSED), "Cancel initially focused")
+subprocess.run(["xdotool", "key", "Tab", "Escape"], check=True)
+wait(lambda: find(window, "Clear timeline markers?") is None and state(trigger, spi.STATE_FOCUSED), "Escape restores trigger")
+assert trigger.description == "3 timeline markers"
+activate(trigger)
+alert = wait(lambda: find(window, "Clear timeline markers?"), "reopen alert")
+activate(find(alert, "Cancel"))
+wait(lambda: state(trigger, spi.STATE_FOCUSED) and trigger.description == "3 timeline markers", "Cancel leaves markers intact")
+subprocess.run(["xdotool", "key", "Return", "Tab"], check=True)
+alert = wait(lambda: find(window, "Clear timeline markers?"), "open for confirmation")
+wait(lambda: state(find(alert, "Clear markers"), spi.STATE_FOCUSED), "explicit confirm focused")
+subprocess.run(["xdotool", "key", "space"], check=True)
+wait(lambda: find(window, "Clear timeline markers?") is None and state(trigger, spi.STATE_FOCUSED) and trigger.description == "0 timeline markers", "explicit confirmation clears markers and restores focus")
+print("Clear timeline markers: modal alert, initial Cancel focus; Escape and Cancel preserve 3 markers; explicit confirmation changes 3→0 and restores trigger focus")

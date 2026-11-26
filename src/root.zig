@@ -20,6 +20,7 @@ pub const Theme = struct {
     on_accent: u24 = 0xffffff,
     muted: u24 = 0xadadae,
     error_ink: u24 = 0xf6a39b,
+    destructive: u24 = 0xa33d36,
     shadow_color: u24 = 0x000000,
     shadow_opacity: f32 = 0.16,
     relief: bool = true,
@@ -79,6 +80,7 @@ pub const Component = enum {
     combobox,
     autocomplete,
     dialog,
+    alert_dialog,
 
     pub fn title(kind: Component) [:0]const u8 {
         return switch (kind) {
@@ -106,6 +108,7 @@ pub const Component = enum {
             .combobox => "Combobox",
             .autocomplete => "Autocomplete",
             .dialog => "Dialog",
+            .alert_dialog => "Alert dialog",
             .checkbox => "Checkbox",
             .progress => "Progress",
             .badge => "Badge",
@@ -180,6 +183,7 @@ pub const Select = @import("select.zig").Select;
 pub const Combobox = @import("combobox.zig").Combobox;
 pub const Autocomplete = @import("autocomplete.zig").Autocomplete;
 pub const Dialog = @import("dialog.zig").Dialog;
+pub const AlertDialog = @import("alert_dialog.zig").AlertDialog;
 test {
     _ = @import("field.zig");
 }
