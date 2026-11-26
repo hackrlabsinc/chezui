@@ -29,7 +29,7 @@ static bool actionable(AtkObject *obj) {
   return role == ATK_ROLE_PUSH_BUTTON || role == ATK_ROLE_TOGGLE_BUTTON ||
          role == ATK_ROLE_RADIO_BUTTON || role == ATK_ROLE_CHECK_BOX ||
          role == ATK_ROLE_PAGE_TAB || role == ATK_ROLE_COMBO_BOX ||
-         role == ATK_ROLE_LIST_ITEM;
+         role == ATK_ROLE_LIST_ITEM || role == ATK_ROLE_LINK;
 }
 typedef struct {
   ChezAccessible base;
@@ -241,7 +241,8 @@ static AtkStateSet *states(AtkObject *obj) {
   if (actionable(obj) && atk_object_get_role(obj) != ATK_ROLE_PUSH_BUTTON &&
       atk_object_get_role(obj) != ATK_ROLE_PAGE_TAB &&
       atk_object_get_role(obj) != ATK_ROLE_COMBO_BOX &&
-      atk_object_get_role(obj) != ATK_ROLE_LIST_ITEM)
+      atk_object_get_role(obj) != ATK_ROLE_LIST_ITEM &&
+      atk_object_get_role(obj) != ATK_ROLE_LINK)
     atk_state_set_add_state(set, ATK_STATE_CHECKABLE);
   if (node->pressed)
     atk_state_set_add_state(set, ATK_STATE_CHECKED);
@@ -273,7 +274,7 @@ ChezAccessible *chez_node(ChezAccessible *parent, enum ChezRole role,
       ATK_ROLE_FORM,          ATK_ROLE_COMBO_BOX,     ATK_ROLE_LIST_BOX,
       ATK_ROLE_LIST_ITEM,     ATK_ROLE_COMBO_BOX,     ATK_ROLE_DIALOG,
       ATK_ROLE_ALERT,         ATK_ROLE_IMAGE,         ATK_ROLE_SEPARATOR,
-      ATK_ROLE_NOTIFICATION};
+      ATK_ROLE_NOTIFICATION,  ATK_ROLE_TOOL_BAR,      ATK_ROLE_LINK};
   ChezAccessible *node = g_object_new(
       role == CHEZ_SLIDER || role == CHEZ_METER || role == CHEZ_SPIN_BUTTON
           ? chez_range_get_type()

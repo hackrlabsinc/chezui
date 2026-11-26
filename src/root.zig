@@ -85,6 +85,9 @@ pub const Component = enum {
     kbd,
     avatar,
     separator,
+    toolbar,
+    breadcrumb,
+    pagination,
     card,
     frame,
     empty,
@@ -124,6 +127,9 @@ pub const Component = enum {
             .kbd => "Kbd",
             .avatar => "Avatar",
             .separator => "Separator",
+            .toolbar => "Toolbar",
+            .breadcrumb => "Breadcrumb",
+            .pagination => "Pagination",
             .alert => "Alert",
             .card => "Card",
             .frame => "Frame",
@@ -310,3 +316,7 @@ pub const Empty = @import("containers.zig").Empty;
 pub const Group = @import("containers.zig").Group;
 pub const Spinner = @import("loading.zig").Spinner;
 pub const Skeleton = @import("loading.zig").Skeleton;
+
+pub const Toolbar = @import("navigation.zig").Toolbar;
+pub const Breadcrumb = @import("navigation.zig").Breadcrumb;
+pub const Pagination = @import("navigation.zig").Pagination;

@@ -4,7 +4,7 @@
 - [x] [Autocomplete](https://coss.com/ui/docs/components/autocomplete.md): An input that suggests options as you type.
 - [x] [Avatar](https://coss.com/ui/docs/components/avatar.md): A visual representation of a user or entity.
 - [x] [Badge](https://coss.com/ui/docs/components/badge.md): A small status indicator or label component.
-- [ ] [Breadcrumb](https://coss.com/ui/docs/components/breadcrumb.md): Displays the path to the current resource using a hierarchy of links.
+- [x] [Breadcrumb](https://coss.com/ui/docs/components/breadcrumb.md): Displays the path to the current resource using a hierarchy of links.
 - [x] [Button](https://coss.com/ui/docs/components/button.md): A button or a component that looks like a button.
 - [ ] [Calendar](https://coss.com/ui/docs/components/calendar.md): A date picker for selecting single dates, ranges, or multiple dates.
 - [x] [Card](https://coss.com/ui/docs/components/card.md): A content container for grouping related information.
@@ -31,7 +31,7 @@
 - [x] [Meter](https://coss.com/ui/docs/components/meter.md): A visual representation of a value within a known range.
 - [x] [Number Field](https://coss.com/ui/docs/components/number-field.md): A specialized input for numeric values with increment/decrement controls.
 - [ ] [OTP Field](https://coss.com/ui/docs/components/otp-field.md): A segmented input for one-time passwords and verification codes.
-- [ ] [Pagination](https://coss.com/ui/docs/components/pagination.md): A pagination with page navigation, next and previous links.
+- [x] [Pagination](https://coss.com/ui/docs/components/pagination.md): A pagination with page navigation, next and previous links.
 - [ ] [Popover](https://coss.com/ui/docs/components/popover.md): A floating container that appears near a trigger element.
 - [ ] [Preview Card](https://coss.com/ui/docs/components/preview-card.md): A rich preview component for displaying linked content.
 - [x] [Progress](https://coss.com/ui/docs/components/progress.md): A visual indicator showing the completion status of a task.
@@ -51,5 +51,5 @@
 - [ ] [Toast](https://coss.com/ui/docs/components/toast.md): A temporary notification message that appears and disappears automatically.
 - [x] [Toggle](https://coss.com/ui/docs/components/toggle.md): A button that switches between two states.
 - [x] [Toggle Group](https://coss.com/ui/docs/components/toggle-group.md): A group of toggle buttons where one or multiple can be selected.
-- [ ] [Toolbar](https://coss.com/ui/docs/components/toolbar.md): A container for grouping related actions or controls.
+- [x] [Toolbar](https://coss.com/ui/docs/components/toolbar.md): A container for grouping related actions or controls.
 - [ ] [Tooltip](https://coss.com/ui/docs/components/tooltip.md): A small overlay that provides contextual information on hover or focus.

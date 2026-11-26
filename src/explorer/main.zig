@@ -119,6 +119,11 @@ const App = struct {
     quality: ui.RadioGroup = .{ .name = "Playback quality", .options = &.{} },
     overlays: ui.CheckboxGroup = .{ .name = "Viewer overlays", .options = &.{} },
     markers: usize = 0,
+    tools: ui.Toolbar = .{ .name = "Marker tools", .items = &.{ .{ .label = "Add" }, .{ .label = "Remove" }, .{ .label = "Reset" } } },
+    trail: ui.Breadcrumb = ui.Breadcrumb.init(&.{ "Projects", "Interview", "Sequence" }) catch unreachable,
+    paging: ui.Pagination = .{ .pages = 3 },
+    page_focus: usize = 0,
+
     loading_tick: u64 = 0,
     shortcut: ui.Kbd = .{ .keys = &.{ "Ctrl", "K" }, .spoken = "Control plus K" },
     avatar: ui.Avatar = .{ .name = "Maya Chen", .initials = "MC" },
@@ -188,6 +193,29 @@ const App = struct {
     }
     fn suggestions(a: *App) *ui.Combobox(4, 256) {
         return if (kinds[a.page] == .autocomplete) &a.marker.control else &a.clip;
+    }
+    const page_labels = [_][:0]const u8{ "Page 1", "Page 2", "Page 3" };
+    fn navAction(a: *App, i: usize) void {
+        a.focus = .specimen;
+        switch (kinds[a.page]) {
+            .toolbar => {
+                if (i >= a.tools.items.len) return;
+                a.tools.focus = i;
+                switch (i) {
+                    0 => a.markers +|= 1,
+                    1 => a.markers -|= 1,
+                    else => a.markers = 0,
+                }
+            },
+            .breadcrumb => {
+                _ = a.trail.visit(i);
+                if (a.trail.current == 0) a.focus = .catalog;
+            },
+            .pagination => {
+                if (a.paging.select(i)) a.page_focus = i;
+            },
+            else => {},
+        }
     }
     fn viewport(a: *const App) Rect {
         return .{ .x = 0, .y = 0, .w = a.width, .h = a.height };
@@ -363,6 +391,7 @@ const App = struct {
             .spinner => 28,
             .separator => 140,
             .card, .frame, .empty, .group, .skeleton, .alert => unreachable,
+            .toolbar, .breadcrumb, .pagination => @min(300, a.width - 425),
             .select => 172,
             .autocomplete, .combobox => 224,
             .segmented_control => 240,
@@ -380,6 +409,7 @@ const App = struct {
             .spinner => 28,
             .separator => 1,
             .card, .frame, .empty, .group, .skeleton, .alert => unreachable,
+            .toolbar, .breadcrumb, .pagination => 36,
             .select => 40,
             .autocomplete, .combobox => 42,
             .switch_control, .checkbox => 24,
@@ -447,6 +477,9 @@ const App = struct {
             .segmented_control => "View",
             .button => if (a.markers == 0) "Markers" else "Marker added",
             .sheet => "Viewer inspector",
+            .toolbar => if (a.markers == 0) "No markers" else "Timeline markers",
+            .breadcrumb => "Location",
+            .pagination => page_labels[a.paging.current],
             .kbd => "Open command palette",
             .avatar => "Maya Chen",
             .spinner => "Rendering proxy",
@@ -498,6 +531,12 @@ const App = struct {
                 r.h = 34;
                 r.y += 28;
                 for ([_][:0]const u8{ "Video", "Audio", "Captions" }, 0..) |label, i| (ui.Badge{ .label = label }).draw(c, (ui.Group{}).item(r, i, 3).?, theme);
+            },
+            .toolbar => a.tools.draw(c, a.specimen(), theme, a.focus == .specimen),
+            .breadcrumb => a.trail.draw(c, a.specimen(), theme, a.focus == .specimen),
+            .pagination => for (page_labels, 0..) |label, i| {
+                const cell = (ui.Group{}).item(a.specimen(), i, 3).?;
+                (ui.Toggle{ .label = label, .pressed = i == a.paging.current }).draw(c, cell, theme, a.focus == .specimen and a.page_focus == i);
             },
             .kbd => a.shortcut.draw(c, a.specimen(), theme),
             .avatar => a.avatar.draw(c, a.specimen(), theme),
@@ -722,6 +761,19 @@ const App = struct {
                 .switch_control => a.toggle.activate(),
                 .checkbox => a.checkbox.activate(),
                 .form, .fieldset, .field => {},
+                .toolbar => if (a.tools.hit(a.specimen(), x, y)) |i| a.navAction(i),
+                .breadcrumb => for (0..a.trail.current) |i| {
+                    if (a.trail.cell(a.specimen(), i).contains(x, y)) {
+                        a.navAction(i);
+                        break;
+                    }
+                },
+                .pagination => for (0..3) |i| {
+                    if ((ui.Group{}).item(a.specimen(), i, 3).?.contains(x, y)) {
+                        a.navAction(i);
+                        break;
+                    }
+                },
                 .select => a.preview_scale.open(),
                 .dialog, .alert_dialog, .sheet => a.openDialog(),
                 .autocomplete, .combobox => {
@@ -1018,6 +1070,13 @@ const App = struct {
                 .segmented_control => a.views.move(!back),
                 .switch_control => if (activate) a.toggle.activate(),
                 .checkbox => if (activate) a.checkbox.activate(),
+                .toolbar => if (activate) a.navAction(a.tools.focus) else a.tools.move(!back),
+                .breadcrumb => if (activate) a.navAction(a.trail.focus) else if (a.trail.current > 0) {
+                    a.trail.focus = (a.trail.focus + (if (back) a.trail.current - 1 else @as(usize, 1))) % a.trail.current;
+                },
+                .pagination => if (activate) a.navAction(a.page_focus) else {
+                    a.page_focus = (a.page_focus + (if (back) @as(usize, 2) else 1)) % 3;
+                },
                 .button => if (activate) a.button.begin(),
                 .dialog, .alert_dialog, .sheet => if (activate) a.openDialog(),
                 .toggle => if (activate) a.bold.activate(),
@@ -1037,6 +1096,7 @@ const App = struct {
         return switch (kinds[a.page]) {
             .card, .frame, .empty, .group, .spinner, .skeleton, .kbd, .avatar, .separator, .alert, .progress, .badge, .meter => false,
             .slider => !a.opacity.disabled,
+            .breadcrumb => a.trail.current > 0,
             .button => !a.button.disabled,
             .toggle => !a.bold.disabled,
             .toggle_group => a.alignment.focusable(),
@@ -1062,6 +1122,7 @@ const ExplorerAccess = struct {
     form_fields: [2][3]*access.Node = undefined,
     form_button: *access.Node = undefined,
     form_result: ?*access.Node = null,
+    nav_count: usize = 0,
     modal: ?*access.Node = null,
     modal_controls: [2]*access.Node = undefined,
     select_list: ?*access.Node = null,
@@ -1118,6 +1179,12 @@ const ExplorerAccess = struct {
                 .skeleton => "Loading clip details",
                 else => unreachable,
             }, .role = if (kinds[app.page] == .spinner or kinds[app.page] == .skeleton) .notification else .group, .focused = false, .disabled = false },
+            .toolbar, .breadcrumb, .pagination => .{ .name = switch (kinds[app.page]) {
+                .toolbar => app.tools.name,
+                .breadcrumb => "Project path",
+                .pagination => "Pages",
+                else => unreachable,
+            }, .role = if (kinds[app.page] == .toolbar) .toolbar else .group, .disabled = false, .focused = false },
             .kbd => app.shortcut.node(),
             .avatar => app.avatar.node(),
             .separator => .{ .name = "Audio track divider", .role = .separator, .disabled = false, .focused = false },
@@ -1278,6 +1345,9 @@ const ExplorerAccess = struct {
             } else if (kinds[app.page] == .textarea) access.chez_multiline_text(a.children[1], app.notes.value().ptr, @intCast(app.notes.offset())) else access.chez_text(a.children[1], app.field.value().ptr, @intCast(app.field.offset()));
         }
         const count = switch (kinds[app.page]) {
+            .toolbar => app.tools.items.len,
+            .breadcrumb => app.trail.current + 1,
+            .pagination => 3,
             .toggle_group => app.alignment.items.len,
             .radio_group => app.quality.options.len,
             .checkbox_group => app.overlays.options.len,
@@ -1285,8 +1355,14 @@ const ExplorerAccess = struct {
             .tabs => app.tabs.items.len,
             else => 0,
         };
+        const rebuild_nav = !changed and kinds[app.page] == .breadcrumb and a.nav_count != count;
+        if (rebuild_nav) for (0..a.nav_count) |i| access.remove(a.specimen.?, a.children[i]);
+        a.nav_count = count;
         for (0..count) |i| {
             const child = switch (kinds[app.page]) {
+                .toolbar => app.tools.items[i].node(focused and app.tools.focus == i),
+                .breadcrumb => ui.AccessibleNode{ .name = app.trail.path[i], .role = if (i == app.trail.current) .label else .link, .disabled = false, .focused = focused and i < app.trail.current and app.trail.focus == i },
+                .pagination => ui.AccessibleNode{ .name = App.page_labels[i], .role = .toggle_button, .disabled = false, .focused = focused and app.page_focus == i, .pressed = i == app.paging.current },
                 .toggle_group => app.alignment.child(i, focused),
                 .radio_group => app.quality.child(i, focused),
                 .checkbox_group => app.overlays.child(i, focused),
@@ -1294,7 +1370,7 @@ const ExplorerAccess = struct {
                 .tabs => app.tabs.tabNode(i, focused and !app.panel_focus),
                 else => unreachable,
             };
-            if (changed) a.children[i] = access.add(a.specimen.?, child, @intCast(control_id + 1 + i)) else access.update(a.children[i], child);
+            if (changed or rebuild_nav) a.children[i] = access.add(a.specimen.?, child, @intCast(control_id + 1 + i)) else access.update(a.children[i], child);
             if (app.disclosurePage()) {
                 if (app.sections()[i].expanded) {
                     const detail = app.details[app.detailIndex(i)].node(focused and app.header_index == i and app.in_body);
@@ -1346,6 +1422,8 @@ const ExplorerAccess = struct {
             if (kinds[app.page] == .field and app.focus == .specimen) _ = app.export_name.validate();
             app.appearance.selected = id - theme_id;
             app.focus = .appearance;
+        } else if ((kinds[app.page] == .toolbar or kinds[app.page] == .breadcrumb or kinds[app.page] == .pagination) and id > control_id and id <= control_id + 3) {
+            app.navAction(id - control_id - 1);
         } else if (app.suggestionPage() and id >= control_id) {
             app.focus = .specimen;
             app.browsing_suggestions = false;

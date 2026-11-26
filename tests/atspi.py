@@ -494,3 +494,16 @@ for page, name, role in [
     if page == "Group":
         assert [child.name for child in item] == ["Video", "Audio", "Captions"]
 print("Card, Frame, Group, Empty, Skeleton, Spinner: named groups and loading statuses verified")
+
+bar = specimen("Toolbar", "Marker tools", spi.ROLE_TOOL_BAR)
+subprocess.run(["xdotool", "key", "Tab", "Right"], check=True)
+wait(lambda: state(find(bar, "Remove"), spi.STATE_FOCUSED), "toolbar roving focus")
+activate(find(bar, "Add"))
+pages = specimen("Pagination", "Pages", spi.ROLE_GROUPING)
+activate(find(pages, "Page 3"))
+wait(lambda: state(find(pages, "Page 3"), spi.STATE_CHECKED) and not state(find(pages, "Page 1"), spi.STATE_CHECKED), "current page changes")
+trail = specimen("Breadcrumb", "Project path", spi.ROLE_GROUPING)
+assert find(trail, "Projects").getRole() == spi.ROLE_LINK
+activate(find(trail, "Interview"))
+wait(lambda: find(trail, "Sequence") is None and find(trail, "Interview").getRole() == spi.ROLE_LABEL, "ancestor becomes current location")
+print("Toolbar arrow focus, pagination selection, and breadcrumb ancestor navigation verified")
