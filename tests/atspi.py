@@ -91,6 +91,7 @@ for expected in [
     wait(lambda: expected in events, f"missing {expected}; received {events}")
 print("Alignment: grouping, three toggle buttons; focus and selection independently verified")
 print("PASS: external AT-SPI client received focus and checked-change events")
+spi.Registry.deregisterEventListener(record, "object:state-changed:focused", "object:state-changed:checked")
 
 
 def group_options(page, name, role):
@@ -127,3 +128,28 @@ subprocess.run(["xdotool", "key", "shift+Tab", "space"], check=True)
 wait(lambda: state(margins, spi.STATE_FOCUSED) and not state(margins, spi.STATE_CHECKED), "first checkbox cleared")
 assert state(grid, spi.STATE_CHECKED)
 print("Viewer overlays: independent checkboxes; Tab and Shift+Tab skip Tracking points")
+
+slider = specimen("Slider", "Clip opacity", spi.ROLE_SLIDER)
+value = slider.queryValue()
+assert (value.minimumValue, value.maximumValue, value.minimumIncrement, value.currentValue) == (0, 100, 5, 65)
+subprocess.run(["xdotool", "key", "Tab", "Right"], check=True)
+wait(lambda: state(slider, spi.STATE_FOCUSED) and value.currentValue == 70, "slider keyboard step")
+subprocess.run(["xdotool", "key", "Home"], check=True)
+wait(lambda: value.currentValue == 0, "slider Home")
+subprocess.run(["xdotool", "mousemove", "--window", wid, "270", "263", "mousedown", "1",
+                "mousemove", "--window", wid, "542", "263"], check=True)
+wait(lambda: value.currentValue == 50, "slider midpoint while dragging")
+subprocess.run(["xdotool", "mousemove", "--window", wid, "875", "275"], check=True)
+wait(lambda: value.currentValue == 100, "captured drag clamped at maximum")
+subprocess.run(["xdotool", "mouseup", "1"], check=True)
+value.currentValue = 42
+wait(lambda: value.currentValue == 40, "external value assignment snaps to step")
+print("Clip opacity: slider 0–100, step 5; keyboard 65→70→0, drag 0→50→100, AT-SPI 42→40")
+
+meter = specimen("Meter", "Cache usage", spi.ROLE_LEVEL_BAR)
+level = meter.queryValue()
+assert (level.minimumValue, level.maximumValue, level.currentValue) == (0, 100, 72)
+assert not state(meter, spi.STATE_FOCUSABLE)
+level.currentValue = 10
+assert level.currentValue == 72
+print("Cache usage: level bar, 72 of 100; read-only and excluded from keyboard focus")

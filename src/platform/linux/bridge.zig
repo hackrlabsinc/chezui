@@ -1,7 +1,9 @@
 const ui = @import("chezui");
 
 pub const Node = opaque {};
-pub const Role = enum(c_int) { application, window, group, button, toggle, radio, checkbox };
+pub const Role = enum(c_int) { application, window, group, button, toggle, radio, checkbox, slider, meter };
+extern fn chez_value(node: *Node, min: f64, max: f64, current: f64, increment: f64) void;
+pub extern fn chez_value_handler(handler: *const fn (*anyopaque, c_uint, f64) callconv(.c) void) void;
 extern fn chez_node(parent: ?*Node, role: Role, name: [*:0]const u8, id: c_uint) *Node;
 extern fn chez_remove(parent: *Node, child: *Node) void;
 extern fn chez_state(node: *Node, enabled: bool, focused: bool, pressed: bool) void;
@@ -30,12 +32,15 @@ pub fn add(parent: *Node, info: ui.AccessibleNode, id: c_uint) *Node {
         .group => .group,
         .radio => .radio,
         .checkbox => .checkbox,
+        .slider => .slider,
+        .meter => .meter,
     };
     const child = chez_node(parent, role, info.name.ptr, id);
     update(child, info);
     return child;
 }
 pub fn update(node: *Node, info: ui.AccessibleNode) void {
+    if (info.range) |r| chez_value(node, r.min, r.max, r.value, info.increment);
     chez_state(node, !info.disabled, info.focused, info.pressed orelse false);
 }
 pub const remove = chez_remove;

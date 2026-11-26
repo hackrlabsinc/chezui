@@ -12,6 +12,10 @@ typedef AtkObjectClass ChezAccessibleClass;
 static ChezAccessible *application;
 static ChezActivate activate;
 static void *owner;
+static void (*change_value)(void *, unsigned, double);
+void chez_value_handler(void (*handler)(void *, unsigned, double)) {
+  change_value = handler;
+}
 static void action_interface(AtkActionIface *iface);
 G_DEFINE_TYPE_WITH_CODE(ChezAccessible, chez_accessible, ATK_TYPE_OBJECT,
                         G_IMPLEMENT_INTERFACE(ATK_TYPE_ACTION,
@@ -21,6 +25,54 @@ static bool actionable(AtkObject *obj) {
   AtkRole role = atk_object_get_role(obj);
   return role == ATK_ROLE_PUSH_BUTTON || role == ATK_ROLE_TOGGLE_BUTTON ||
          role == ATK_ROLE_RADIO_BUTTON || role == ATK_ROLE_CHECK_BOX;
+}
+typedef struct {
+  ChezAccessible base;
+  double min, max, current, increment;
+} ChezRange;
+typedef ChezAccessibleClass ChezRangeClass;
+static void value_interface(AtkValueIface *iface);
+G_DEFINE_TYPE_WITH_CODE(ChezRange, chez_range, chez_accessible_get_type(),
+                        G_IMPLEMENT_INTERFACE(ATK_TYPE_VALUE, value_interface))
+static void chez_range_class_init(ChezRangeClass *klass) { (void)klass; }
+static void chez_range_init(ChezRange *node) { node->max = 100; }
+static void value_text(AtkValue *obj, double *value, gchar **text) {
+  if (value)
+    *value = ((ChezRange *)obj)->current;
+  if (text)
+    *text = NULL;
+}
+static AtkRange *value_bounds(AtkValue *obj) {
+  ChezRange *r = (ChezRange *)obj;
+  return atk_range_new(r->min, r->max, NULL);
+}
+static double value_step(AtkValue *obj) {
+  return ((ChezRange *)obj)->increment;
+}
+static void set_value(AtkValue *obj, double value) {
+  ChezAccessible *node = (ChezAccessible *)obj;
+  if (change_value && node->attached && node->enabled &&
+      atk_object_get_role(ATK_OBJECT(obj)) == ATK_ROLE_SLIDER)
+    change_value(owner, node->id, value);
+}
+static void value_interface(AtkValueIface *iface) {
+  iface->get_value_and_text = value_text;
+  iface->get_range = value_bounds;
+  iface->get_increment = value_step;
+  iface->set_value = set_value;
+}
+void chez_value(ChezAccessible *node, double min, double max, double current,
+                double increment) {
+  ChezRange *r = (ChezRange *)node;
+  bool changed = r->current != current;
+  r->min = min;
+  r->max = max;
+  r->current = current;
+  r->increment = increment;
+  if (changed) {
+    g_signal_emit_by_name(node, "value-changed", current, NULL);
+    g_object_notify(G_OBJECT(node), "accessible-value");
+  }
 }
 static gint action_count(AtkAction *obj) {
   ChezAccessible *node = (ChezAccessible *)obj;
@@ -65,7 +117,7 @@ static AtkStateSet *states(AtkObject *obj) {
   if (node->enabled) {
     atk_state_set_add_state(set, ATK_STATE_ENABLED);
     atk_state_set_add_state(set, ATK_STATE_SENSITIVE);
-    if (actionable(obj))
+    if (actionable(obj) || atk_object_get_role(obj) == ATK_ROLE_SLIDER)
       atk_state_set_add_state(set, ATK_STATE_FOCUSABLE);
   }
   if (node->focused)
@@ -93,11 +145,14 @@ static void chez_accessible_init(ChezAccessible *node) {
 }
 ChezAccessible *chez_node(ChezAccessible *parent, enum ChezRole role,
                           const char *name, unsigned id) {
-  static const AtkRole roles[] = {ATK_ROLE_APPLICATION, ATK_ROLE_FRAME,
-                                  ATK_ROLE_GROUPING, ATK_ROLE_PUSH_BUTTON,
-                                  ATK_ROLE_TOGGLE_BUTTON, ATK_ROLE_RADIO_BUTTON,
-                                  ATK_ROLE_CHECK_BOX};
-  ChezAccessible *node = g_object_new(chez_accessible_get_type(), NULL);
+  static const AtkRole roles[] = {
+      ATK_ROLE_APPLICATION, ATK_ROLE_FRAME,         ATK_ROLE_GROUPING,
+      ATK_ROLE_PUSH_BUTTON, ATK_ROLE_TOGGLE_BUTTON, ATK_ROLE_RADIO_BUTTON,
+      ATK_ROLE_CHECK_BOX,   ATK_ROLE_SLIDER,        ATK_ROLE_LEVEL_BAR};
+  ChezAccessible *node = g_object_new(role == CHEZ_SLIDER || role == CHEZ_METER
+                                          ? chez_range_get_type()
+                                          : chez_accessible_get_type(),
+                                      NULL);
   node->id = id;
   atk_object_initialize(ATK_OBJECT(node), NULL);
   atk_object_set_role(ATK_OBJECT(node), roles[role]);
@@ -166,6 +221,7 @@ void chez_atspi_dispatch(void) {
 }
 void chez_atspi_stop(ChezAccessible *root) {
   activate = NULL;
+  change_value = NULL;
   atk_bridge_adaptor_cleanup();
   application = NULL;
   g_object_unref(root);

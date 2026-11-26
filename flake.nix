@@ -126,7 +126,7 @@
               XDG_RUNTIME_DIR=$(mktemp -d)
               export XDG_RUNTIME_DIR
               trap 'rm -rf "$XDG_RUNTIME_DIR"' EXIT
-              ${lib.getExe pkgs.xvfb-run} -a ${pkgs.dbus}/bin/dbus-run-session -- bash tests/atspi-session.sh
+              ${lib.getExe pkgs.xvfb-run} -a -s '-screen 0 1280x800x24' ${pkgs.dbus}/bin/dbus-run-session -- bash tests/atspi-session.sh
             '';
           };
           devShells.default = pkgs.mkShell {

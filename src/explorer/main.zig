@@ -95,6 +95,8 @@ const App = struct {
     quality: ui.RadioGroup = .{ .name = "Playback quality", .options = &.{} },
     overlays: ui.CheckboxGroup = .{ .name = "Viewer overlays", .options = &.{} },
     markers: usize = 0,
+    opacity: ui.Slider = .{ .label = "Clip opacity", .range = .{ .value = 65 }, .step = 5 },
+    storage: ui.Meter = .{ .label = "Cache usage", .range = .{ .value = 72 } },
     hover: [3]f32 = .{ 0, 0, 0 },
     hovered: ?usize = null,
     pointer_x: i32 = -1,
@@ -136,10 +138,11 @@ const App = struct {
     }
 
     fn row(i: usize) Rect {
-        return .{ .x = 16, .y = 120 + @as(i32, @intCast(i)) * 44, .w = 184, .h = 36 };
+        return .{ .x = 16, .y = 120 + @as(i32, @intCast(i)) * 40, .w = 184, .h = 36 };
     }
 
     fn specimen(a: App) Rect {
+        if (a.rangePage()) return .{ .x = 260, .y = 246, .w = @min(564, a.width - 308), .h = if (kinds[a.page] == .slider) 36 else 10 };
         if (a.choicePage()) return .{ .x = 252, .y = 232, .w = @min(576, a.width - 288), .h = 132 };
         const w: i32 = switch (kinds[a.page]) {
             .segmented_control => 240,
@@ -149,19 +152,22 @@ const App = struct {
             .badge => 76,
             .button, .toggle => 118,
             .toggle_group => 212,
-            .radio_group, .checkbox_group => unreachable,
+            .radio_group, .checkbox_group, .slider, .meter => unreachable,
         };
         const h: i32 = switch (kinds[a.page]) {
             .switch_control, .checkbox => 24,
             .progress => 8,
             .badge => 28,
             .segmented_control, .button, .toggle, .toggle_group => 38,
-            .radio_group, .checkbox_group => unreachable,
+            .radio_group, .checkbox_group, .slider, .meter => unreachable,
         };
         return .{ .x = @min(a.width - 48, 824) - w, .y = 224 - @divTrunc(h, 2), .w = w, .h = h };
     }
     fn choicePage(a: App) bool {
         return kinds[a.page] == .radio_group or kinds[a.page] == .checkbox_group;
+    }
+    fn rangePage(a: App) bool {
+        return kinds[a.page] == .slider or kinds[a.page] == .meter;
     }
 
     fn draw(a: App, c: Canvas) void {
@@ -180,7 +186,7 @@ const App = struct {
         c.text(240, 22, "Component explorer", theme.muted);
         c.typeAt(240, 85, kinds[a.page].title(), theme.ink, 32, false);
         c.text(240, 154, "Preview", theme.muted);
-        const surface = Rect{ .x = 240, .y = 184, .w = @min(608, a.width - 264), .h = if (a.choicePage()) 192 else 80 };
+        const surface = Rect{ .x = 240, .y = 184, .w = @min(608, a.width - 264), .h = if (a.choicePage()) 192 else if (a.rangePage()) 128 else 80 };
         c.shadow(surface, 12, 4, 3, theme);
         c.rounded(surface, 12, theme.panel);
         c.text(260, 214, switch (kinds[a.page]) {
@@ -194,6 +200,8 @@ const App = struct {
             .toggle_group => "Alignment",
             .radio_group => a.quality.name,
             .checkbox_group => a.overlays.name,
+            .slider => a.opacity.label,
+            .meter => a.storage.label,
         }, theme.ink);
         var interactive_theme = theme;
         interactive_theme.raised = ui.blend(theme.raised, theme.ink, 0.12 * a.hover[0]);
@@ -209,6 +217,16 @@ const App = struct {
             .toggle_group => a.alignment.draw(c, a.specimen(), interactive_theme, a.focus == .specimen),
             .radio_group => a.quality.drawHovered(c, a.specimen(), theme, a.focus == .specimen, &a.hover),
             .checkbox_group => a.overlays.drawHovered(c, a.specimen(), theme, a.focus == .specimen, &a.hover),
+            .slider => a.opacity.draw(c, a.specimen(), interactive_theme, a.focus == .specimen),
+            .meter => a.storage.draw(c, a.specimen(), theme),
+        }
+        if (a.rangePage()) {
+            var buffer: [32]u8 = undefined;
+            const value = if (kinds[a.page] == .slider) a.opacity.range.value else a.storage.range.value;
+            const label = std.fmt.bufPrintSentinel(&buffer, "{d:.0}%", .{value}, 0) catch unreachable;
+            c.text(surface.x + surface.w - 58, 214, label, theme.ink);
+            c.text(260, 283, "0%", theme.muted);
+            c.text(surface.x + surface.w - 58, 283, "100%", theme.muted);
         }
         const focused = switch (a.focus) {
             .catalog => row(a.page),
@@ -216,7 +234,7 @@ const App = struct {
             .specimen => a.specimen(),
         };
         c.color(theme.ink);
-        if (!((a.actionPage() or a.choicePage()) and a.focus == .specimen)) _ = s.SDL_RenderRect(c.renderer, &Canvas.rect(.{ .x = focused.x - 3, .y = focused.y - 3, .w = focused.w + 6, .h = focused.h + 6 }));
+        if (!((a.actionPage() or a.choicePage() or a.rangePage()) and a.focus == .specimen)) _ = s.SDL_RenderRect(c.renderer, &Canvas.rect(.{ .x = focused.x - 3, .y = focused.y - 3, .w = focused.w + 6, .h = focused.h + 6 }));
         if (a.actionPage() and a.height >= 580) {
             c.text(240, 298, "States", theme.muted);
             for ([_][:0]const u8{ "Default", "Focused", "Pressed", "Disabled" }, 0..) |label, i| {
@@ -262,7 +280,7 @@ const App = struct {
                 .toggle => a.bold.activate(),
                 .toggle_group => a.alignment.click(a.specimen(), x, y),
                 .progress, .badge => {},
-                .radio_group, .checkbox_group => {},
+                .radio_group, .checkbox_group, .slider, .meter => {},
             }
         }
     }
@@ -280,6 +298,20 @@ const App = struct {
             return;
         }
         const back = code == s.SDLK_LEFT or code == s.SDLK_UP;
+        if (a.focus == .specimen and kinds[a.page] == .slider) {
+            const current = a.opacity.range.value;
+            const step = a.opacity.step;
+            a.opacity.set(switch (code) {
+                s.SDLK_LEFT, s.SDLK_DOWN => current - step,
+                s.SDLK_RIGHT, s.SDLK_UP => current + step,
+                s.SDLK_HOME => a.opacity.range.min,
+                s.SDLK_END => a.opacity.range.max,
+                s.SDLK_PAGEUP => current + 10 * step,
+                s.SDLK_PAGEDOWN => current - 10 * step,
+                else => return,
+            });
+            return;
+        }
         const activate = code == s.SDLK_SPACE or code == s.SDLK_RETURN;
         if (!back and !activate and code != s.SDLK_RIGHT and code != s.SDLK_DOWN) return;
         switch (a.focus) {
@@ -302,14 +334,15 @@ const App = struct {
                 .checkbox_group => {
                     if (activate) _ = a.overlays.activate(a.overlays.cursor) else _ = a.overlays.move(!back, true);
                 },
-                .progress, .badge => {},
+                .progress, .badge, .slider, .meter => {},
             },
         }
     }
 
     fn interactive(a: App) bool {
         return switch (kinds[a.page]) {
-            .progress, .badge => false,
+            .progress, .badge, .meter => false,
+            .slider => !a.opacity.disabled,
             .button => !a.button.disabled,
             .toggle => !a.bold.disabled,
             .toggle_group => a.alignment.focusable(),
@@ -339,6 +372,7 @@ const ExplorerAccess = struct {
     }
     fn init(app: *App) ExplorerAccess {
         const tree = access.Tree.init("ChezUI", "Component explorer", activate, app);
+        access.chez_value_handler(setValue);
         var a = ExplorerAccess{ .tree = tree, .pages = undefined, .theme = undefined };
         const catalog = access.add(tree.window, .{ .name = "Components", .role = .group, .disabled = false, .focused = false }, 0);
         for (kinds, 0..) |kind, i| a.pages[i] = access.add(catalog, control(kind.title(), false, i == app.page), @intCast(i + 1));
@@ -356,6 +390,8 @@ const ExplorerAccess = struct {
             .toggle_group => app.alignment.node(),
             .radio_group => app.quality.node(),
             .checkbox_group => app.overlays.node(),
+            .slider => app.opacity.node(focused),
+            .meter => app.storage.node(),
             .switch_control => control("Show guides", focused, app.toggle.checked),
             .checkbox => control("Snap to grid", focused, app.checkbox.checked),
             else => .{ .name = kinds[app.page].title(), .role = .group, .disabled = false, .focused = false },
@@ -382,6 +418,14 @@ const ExplorerAccess = struct {
             };
             if (changed) a.children[i] = access.add(a.specimen.?, child, @intCast(control_id + 1 + i)) else access.update(a.children[i], child);
         }
+    }
+    fn setValue(ptr: *anyopaque, id: c_uint, value: f64) callconv(.c) void {
+        const app: *App = @ptrCast(@alignCast(ptr));
+        if (id != control_id or kinds[app.page] != .slider) return;
+        app.opacity.set(value);
+        var event = std.mem.zeroes(s.SDL_Event);
+        event.type = s.SDL_EVENT_USER;
+        _ = s.SDL_PushEvent(&event);
     }
     fn activate(ptr: *anyopaque, id: c_uint) callconv(.c) bool {
         const app: *App = @ptrCast(@alignCast(ptr));
@@ -465,6 +509,11 @@ pub fn main(init: std.process.Init) !void {
     const hand = s.SDL_CreateSystemCursor(s.SDL_SYSTEM_CURSOR_POINTER);
     defer s.SDL_DestroyCursor(hand);
     var previous = s.SDL_GetTicks();
+    var dirty = true;
+    var last_present: u64 = 0;
+    var last_hand = false;
+    var last_row: ?usize = null;
+    const trace_frames = s.SDL_getenv("CHEZUI_TRACE_FRAMES") != null;
     const motion = s.SDL_getenv("CHEZUI_REDUCED_MOTION");
     app.reduced_motion = motion != null and std.mem.eql(u8, std.mem.span(motion), "1");
     while (true) {
@@ -487,11 +536,22 @@ pub fn main(init: std.process.Init) !void {
             app.reduced_motion = true;
         }
         const clickable = app.pointer(app.pointer_x, app.pointer_y);
-        if (hand != null) _ = s.SDL_SetCursor(if (clickable) hand else s.SDL_GetDefaultCursor());
+        if (hand != null and last_hand != clickable) {
+            _ = s.SDL_SetCursor(if (clickable) hand else s.SDL_GetDefaultCursor());
+            last_hand = clickable;
+        }
+        const hover_row: ?usize = for (0..kinds.len) |i| {
+            if (App.row(i).contains(app.pointer_x, app.pointer_y)) break i;
+        } else null;
+        dirty = dirty or hover_row != last_row;
+        last_row = hover_row;
         const now = s.SDL_GetTicks();
+        const before = app.hover;
         const animating = app.animate(now - previous);
+        dirty = dirty or !std.mem.eql(f32, &before, &app.hover);
         previous = now;
-        app.draw(canvas);
+        const present = dirty and (capture or last_present == 0 or now - last_present >= 16);
+        if (present) app.draw(canvas);
         if (capture) {
             const frame = s.SDL_RenderReadPixels(renderer, null) orelse return sdlError();
             defer s.SDL_DestroySurface(frame);
@@ -499,10 +559,15 @@ pub fn main(init: std.process.Init) !void {
             std.debug.print("Captured {d}x{d}: {s}\n", .{ pw, ph, args[2] });
             return;
         }
-        if (!s.SDL_RenderPresent(renderer)) return sdlError();
-        if (accessibility) |*a| a.sync(&app, s.SDL_GetWindowFlags(window) & s.SDL_WINDOW_INPUT_FOCUS != 0);
+        if (present) {
+            if (!s.SDL_RenderPresent(renderer)) return sdlError();
+            if (trace_frames) std.debug.print("present {d}\n", .{now});
+            if (accessibility) |*a| a.sync(&app, s.SDL_GetWindowFlags(window) & s.SDL_WINDOW_INPUT_FOCUS != 0);
+            dirty = false;
+            last_present = now;
+        }
         var event: s.SDL_Event = undefined;
-        if (animating) {
+        if (animating or dirty) {
             if (accessibility != null and accessibility.?.tree.available) access.chez_atspi_dispatch();
             if (!s.SDL_WaitEventTimeout(&event, 12)) continue;
         } else if (accessibility == null or !accessibility.?.tree.available) {
@@ -512,25 +577,49 @@ pub fn main(init: std.process.Init) !void {
             if (s.SDL_WaitEventTimeout(&event, 32)) break;
         }
         if (!animating) previous = s.SDL_GetTicks();
+        dirty = dirty or switch (event.type) {
+            s.SDL_EVENT_WINDOW_EXPOSED, s.SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED, s.SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED, s.SDL_EVENT_WINDOW_FOCUS_GAINED, s.SDL_EVENT_WINDOW_FOCUS_LOST, s.SDL_EVENT_USER, s.SDL_EVENT_KEY_DOWN, s.SDL_EVENT_KEY_UP, s.SDL_EVENT_MOUSE_BUTTON_DOWN, s.SDL_EVENT_MOUSE_BUTTON_UP => true,
+            else => false,
+        };
         switch (event.type) {
             s.SDL_EVENT_MOUSE_MOTION => if (s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
                 _ = app.pointer(@intFromFloat(@floor(event.motion.x)), @intFromFloat(@floor(event.motion.y)));
+                if (kinds[app.page] == .slider) {
+                    const old = app.opacity.range.value;
+                    app.opacity.drag(app.specimen(), app.pointer_x);
+                    dirty = dirty or old != app.opacity.range.value;
+                }
             },
             s.SDL_EVENT_WINDOW_MOUSE_LEAVE => {
                 _ = app.pointer(-1, -1);
             },
             s.SDL_EVENT_QUIT => return,
-            s.SDL_EVENT_KEY_DOWN => if (!event.key.repeat) app.key(event.key.key, event.key.mod & s.SDL_KMOD_SHIFT != 0),
+            s.SDL_EVENT_KEY_DOWN => if (!event.key.repeat or (kinds[app.page] == .slider and app.focus == .specimen and event.key.key != s.SDLK_TAB)) app.key(event.key.key, event.key.mod & s.SDL_KMOD_SHIFT != 0),
             s.SDL_EVENT_KEY_UP => app.keyUp(event.key.key),
-            s.SDL_EVENT_WINDOW_FOCUS_LOST => app.button.down = false,
+            s.SDL_EVENT_WINDOW_FOCUS_LOST => {
+                app.button.down = false;
+                app.opacity.dragging = false;
+                _ = s.SDL_CaptureMouse(false);
+            },
             s.SDL_EVENT_MOUSE_BUTTON_DOWN => if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .button) {
                 if (s.SDL_ConvertEventToRenderCoordinates(renderer, &event) and app.specimen().contains(@intFromFloat(@floor(event.button.x)), @intFromFloat(@floor(event.button.y)))) {
                     app.button.begin();
                     app.focus = .specimen;
                 }
+            } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .slider and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
+                if (app.opacity.begin(app.specimen(), @intFromFloat(event.button.x), @intFromFloat(event.button.y))) {
+                    app.focus = .specimen;
+                    _ = s.SDL_CaptureMouse(true);
+                }
             },
             s.SDL_EVENT_MOUSE_BUTTON_UP => if (event.button.button == s.SDL_BUTTON_LEFT) {
-                if (s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) app.click(@intFromFloat(@floor(event.button.x)), @intFromFloat(@floor(event.button.y)));
+                if (s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
+                    if (app.opacity.dragging) app.opacity.drag(app.specimen(), @intFromFloat(event.button.x)) else app.click(@intFromFloat(@floor(event.button.x)), @intFromFloat(@floor(event.button.y)));
+                }
+                if (app.opacity.dragging) {
+                    app.opacity.dragging = false;
+                    _ = s.SDL_CaptureMouse(false);
+                }
                 app.button.down = false;
             },
             else => {},

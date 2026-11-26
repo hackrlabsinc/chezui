@@ -10,13 +10,18 @@ enum ChezRole {
   CHEZ_BUTTON,
   CHEZ_TOGGLE,
   CHEZ_RADIO,
-  CHEZ_CHECKBOX
+  CHEZ_CHECKBOX,
+  CHEZ_SLIDER,
+  CHEZ_METER
 };
 
 ChezAccessible *chez_node(ChezAccessible *parent, enum ChezRole role,
                           const char *name, unsigned id);
 void chez_remove(ChezAccessible *parent, ChezAccessible *child);
 void chez_state(ChezAccessible *node, bool enabled, bool focused, bool pressed);
+void chez_value(ChezAccessible *node, double min, double max, double current,
+                double increment);
+void chez_value_handler(void (*handler)(void *, unsigned, double));
 bool chez_atspi_start(ChezAccessible *root, ChezActivate callback,
                       void *context);
 void chez_atspi_dispatch(void);

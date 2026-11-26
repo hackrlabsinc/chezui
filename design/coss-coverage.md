@@ -28,7 +28,7 @@
 - [ ] [Kbd](https://coss.com/ui/docs/components/kbd.md): A component for displaying keyboard keys and shortcuts.
 - [ ] [Label](https://coss.com/ui/docs/components/label.md): Renders an accessible label associated with controls.
 - [ ] [Menu](https://coss.com/ui/docs/components/menu.md): A list of actions or options revealed on demand.
-- [ ] [Meter](https://coss.com/ui/docs/components/meter.md): A visual representation of a value within a known range.
+- [x] [Meter](https://coss.com/ui/docs/components/meter.md): A visual representation of a value within a known range.
 - [ ] [Number Field](https://coss.com/ui/docs/components/number-field.md): A specialized input for numeric values with increment/decrement controls.
 - [ ] [OTP Field](https://coss.com/ui/docs/components/otp-field.md): A segmented input for one-time passwords and verification codes.
 - [ ] [Pagination](https://coss.com/ui/docs/components/pagination.md): A pagination with page navigation, next and previous links.
@@ -42,7 +42,7 @@
 - [ ] [Sheet](https://coss.com/ui/docs/components/sheet.md): A flyout that opens from the side of the screen, based on the dialog component.
 - [ ] [Sidebar](https://coss.com/ui/docs/components/sidebar.md): A collapsible side panel for navigation and secondary content.
 - [ ] [Skeleton](https://coss.com/ui/docs/components/skeleton.md): A placeholder for loading content.
-- [ ] [Slider](https://coss.com/ui/docs/components/slider.md): A draggable control for selecting values from a continuous range.
+- [x] [Slider](https://coss.com/ui/docs/components/slider.md): A draggable control for selecting values from a continuous range.
 - [ ] [Spinner](https://coss.com/ui/docs/components/spinner.md): An indicator that can be used to show a loading state.
 - [x] [Switch](https://coss.com/ui/docs/components/switch.md): A toggle control for binary on/off states.
 - [ ] [Table](https://coss.com/ui/docs/components/table.md): A structured data display component with rows and columns.

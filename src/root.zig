@@ -47,6 +47,8 @@ pub const Component = enum {
     toggle_group,
     radio_group,
     checkbox_group,
+    slider,
+    meter,
 
     pub fn title(kind: Component) [:0]const u8 {
         return switch (kind) {
@@ -57,6 +59,8 @@ pub const Component = enum {
             .toggle_group => "Toggle group",
             .radio_group => "Radio group",
             .checkbox_group => "Checkbox group",
+            .slider => "Slider",
+            .meter => "Meter",
             .checkbox => "Checkbox",
             .progress => "Progress",
             .badge => "Badge",
@@ -113,6 +117,9 @@ pub const Switch = struct {
 };
 
 pub const Button = @import("actions.zig").Button;
+pub const Range = @import("range.zig").Range;
+pub const Slider = @import("range.zig").Slider;
+pub const Meter = @import("range.zig").Meter;
 pub const RadioGroup = @import("choices.zig").RadioGroup;
 pub const CheckboxGroup = @import("choices.zig").CheckboxGroup;
 pub const ChoiceOption = @import("choices.zig").Option;
