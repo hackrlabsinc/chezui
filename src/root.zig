@@ -85,6 +85,12 @@ pub const Component = enum {
     kbd,
     avatar,
     separator,
+    card,
+    frame,
+    empty,
+    group,
+    spinner,
+    skeleton,
     alert,
 
     pub fn title(kind: Component) [:0]const u8 {
@@ -119,6 +125,12 @@ pub const Component = enum {
             .avatar => "Avatar",
             .separator => "Separator",
             .alert => "Alert",
+            .card => "Card",
+            .frame => "Frame",
+            .empty => "Empty",
+            .group => "Group",
+            .spinner => "Spinner",
+            .skeleton => "Skeleton",
             .checkbox => "Checkbox",
             .progress => "Progress",
             .badge => "Badge",
@@ -291,3 +303,10 @@ pub const Kbd = @import("display.zig").Kbd;
 pub const Avatar = @import("display.zig").Avatar;
 pub const Separator = @import("display.zig").Separator;
 pub const Alert = @import("display.zig").Alert;
+
+pub const Card = @import("containers.zig").Card;
+pub const Frame = @import("containers.zig").Frame;
+pub const Empty = @import("containers.zig").Empty;
+pub const Group = @import("containers.zig").Group;
+pub const Spinner = @import("loading.zig").Spinner;
+pub const Skeleton = @import("loading.zig").Skeleton;

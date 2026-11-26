@@ -7,7 +7,7 @@
 - [ ] [Breadcrumb](https://coss.com/ui/docs/components/breadcrumb.md): Displays the path to the current resource using a hierarchy of links.
 - [x] [Button](https://coss.com/ui/docs/components/button.md): A button or a component that looks like a button.
 - [ ] [Calendar](https://coss.com/ui/docs/components/calendar.md): A date picker for selecting single dates, ranges, or multiple dates.
-- [ ] [Card](https://coss.com/ui/docs/components/card.md): A content container for grouping related information.
+- [x] [Card](https://coss.com/ui/docs/components/card.md): A content container for grouping related information.
 - [x] [Checkbox](https://coss.com/ui/docs/components/checkbox.md): A binary toggle input for selecting one or multiple options.
 - [x] [Checkbox Group](https://coss.com/ui/docs/components/checkbox-group.md): A collection of related checkboxes with group-level control.
 - [x] [Collapsible](https://coss.com/ui/docs/components/collapsible.md): A component that toggles visibility of content sections.
@@ -17,12 +17,12 @@
 - [ ] [Date Picker](https://coss.com/ui/docs/components/date-picker.md): A date selection component, often combined with a calendar in a popover or input.
 - [x] [Dialog](https://coss.com/ui/docs/components/dialog.md): A modal overlay for displaying content that requires user interaction.
 - [ ] [Drawer](https://coss.com/ui/docs/components/drawer.md): A panel that slides in from the edge of the screen with swipe gestures, snap points, and nested drawer support.
-- [ ] [Empty](https://coss.com/ui/docs/components/empty.md): A container for displaying empty state information.
+- [x] [Empty](https://coss.com/ui/docs/components/empty.md): A container for displaying empty state information.
 - [x] [Field](https://coss.com/ui/docs/components/field.md): A wrapper component for form inputs with labels and validation.
 - [x] [Fieldset](https://coss.com/ui/docs/components/fieldset.md): A group of related form fields with a common label.
 - [x] [Form](https://coss.com/ui/docs/components/form.md): A complete form implementation with validation and submission handling.
-- [ ] [Frame](https://coss.com/ui/docs/components/frame.md): A container component for displaying content in a frame.
-- [ ] [Group](https://coss.com/ui/docs/components/group.md): A container component for grouping related content with consistent styling.
+- [x] [Frame](https://coss.com/ui/docs/components/frame.md): A container component for displaying content in a frame.
+- [x] [Group](https://coss.com/ui/docs/components/group.md): A container component for grouping related content with consistent styling.
 - [x] [Input](https://coss.com/ui/docs/components/input.md): A native input element.
 - [x] [Input Group](https://coss.com/ui/docs/components/input-group.md): A flexible component for grouping inputs with addons, buttons, and other elements.
 - [x] [Kbd](https://coss.com/ui/docs/components/kbd.md): A component for displaying keyboard keys and shortcuts.
@@ -41,9 +41,9 @@
 - [x] [Separator](https://coss.com/ui/docs/components/separator.md): A visual divider for separating content sections.
 - [x] [Sheet](https://coss.com/ui/docs/components/sheet.md): A flyout that opens from the side of the screen, based on the dialog component.
 - [ ] [Sidebar](https://coss.com/ui/docs/components/sidebar.md): A collapsible side panel for navigation and secondary content.
-- [ ] [Skeleton](https://coss.com/ui/docs/components/skeleton.md): A placeholder for loading content.
+- [x] [Skeleton](https://coss.com/ui/docs/components/skeleton.md): A placeholder for loading content.
 - [x] [Slider](https://coss.com/ui/docs/components/slider.md): A draggable control for selecting values from a continuous range.
-- [ ] [Spinner](https://coss.com/ui/docs/components/spinner.md): An indicator that can be used to show a loading state.
+- [x] [Spinner](https://coss.com/ui/docs/components/spinner.md): An indicator that can be used to show a loading state.
 - [x] [Switch](https://coss.com/ui/docs/components/switch.md): A toggle control for binary on/off states.
 - [ ] [Table](https://coss.com/ui/docs/components/table.md): A structured data display component with rows and columns.
 - [x] [Tabs](https://coss.com/ui/docs/components/tabs.md): A navigation component for switching between different views or content panels.

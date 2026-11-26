@@ -480,3 +480,17 @@ for page, name, role in [
     subprocess.run(["xdotool", "key", "Tab"], check=True)
     wait(lambda: any(state(child, spi.STATE_FOCUSED) for child in find(window, "Appearance")), "display item skipped by Tab")
 print("Avatar, Kbd, Separator, Alert: accessible names and roles verified, Tab skips all four")
+
+for page, name, role in [
+    ("Card", "Interview A", spi.ROLE_GROUPING),
+    ("Frame", "Audio preview", spi.ROLE_GROUPING),
+    ("Group", "Track types", spi.ROLE_GROUPING),
+    ("Empty", "No markers yet", spi.ROLE_GROUPING),
+    ("Skeleton", "Loading clip details", spi.ROLE_NOTIFICATION),
+    ("Spinner", "Rendering proxy", spi.ROLE_NOTIFICATION),
+]:
+    item = specimen(page, name, role)
+    assert not state(item, spi.STATE_FOCUSABLE)
+    if page == "Group":
+        assert [child.name for child in item] == ["Video", "Audio", "Captions"]
+print("Card, Frame, Group, Empty, Skeleton, Spinner: named groups and loading statuses verified")

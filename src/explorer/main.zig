@@ -119,6 +119,7 @@ const App = struct {
     quality: ui.RadioGroup = .{ .name = "Playback quality", .options = &.{} },
     overlays: ui.CheckboxGroup = .{ .name = "Viewer overlays", .options = &.{} },
     markers: usize = 0,
+    loading_tick: u64 = 0,
     shortcut: ui.Kbd = .{ .keys = &.{ "Ctrl", "K" }, .spoken = "Control plus K" },
     avatar: ui.Avatar = .{ .name = "Maya Chen", .initials = "MC" },
     alert: ui.Alert = .{ .title = "Clip offline", .description = "Locate the source file to resume playback." },
@@ -336,7 +337,14 @@ const App = struct {
         return .{ .x = 16, .y = 120 + @as(i32, @intCast(i - a.first_row)) * 40, .w = 184, .h = 36 };
     }
 
+    fn containerPage(a: *const App) bool {
+        return switch (kinds[a.page]) {
+            .card, .frame, .empty, .group, .skeleton => true,
+            else => false,
+        };
+    }
     fn specimen(a: App) Rect {
+        if (a.containerPage()) return .{ .x = 256, .y = 200, .w = @min(576, a.width - 296), .h = 100 };
         if (kinds[a.page] == .alert) return .{ .x = 256, .y = 200, .w = @min(576, a.width - 296), .h = 76 };
         if (kinds[a.page] == .form) return .{ .x = 260, .y = 206, .w = @min(564, a.width - 308), .h = a.preset.height() };
         if (kinds[a.page] == .fieldset) return .{ .x = 260, .y = 206, .w = @min(564, a.width - 308), .h = a.credits.height() };
@@ -352,8 +360,9 @@ const App = struct {
         const w: i32 = switch (kinds[a.page]) {
             .kbd => 82,
             .avatar => 36,
+            .spinner => 28,
             .separator => 140,
-            .alert => unreachable,
+            .card, .frame, .empty, .group, .skeleton, .alert => unreachable,
             .select => 172,
             .autocomplete, .combobox => 224,
             .segmented_control => 240,
@@ -368,8 +377,9 @@ const App = struct {
         const h: i32 = switch (kinds[a.page]) {
             .kbd => 30,
             .avatar => 36,
+            .spinner => 28,
             .separator => 1,
-            .alert => unreachable,
+            .card, .frame, .empty, .group, .skeleton, .alert => unreachable,
             .select => 40,
             .autocomplete, .combobox => 42,
             .switch_control, .checkbox => 24,
@@ -423,10 +433,10 @@ const App = struct {
         c.text(240, 22, "Component explorer", theme.muted);
         c.typeAt(240, 85, kinds[a.page].title(), theme.ink, 32, false);
         c.text(240, 154, "Preview", theme.muted);
-        const surface = Rect{ .x = 240, .y = 184, .w = @min(608, a.width - 264), .h = if (kinds[a.page] == .alert) 108 else if (kinds[a.page] == .form) a.preset.height() + 44 else if (kinds[a.page] == .fieldset) a.credits.height() + 44 else if (kinds[a.page] == .field) 148 else if (a.textPage()) a.specimen().h + 70 else if (kinds[a.page] == .tabs) 170 else if (a.disclosurePage()) a.disclosureHeight() + 44 else if (a.choicePage()) 192 else if (a.rangePage()) 128 else 80 };
+        const surface = Rect{ .x = 240, .y = 184, .w = @min(608, a.width - 264), .h = if (a.containerPage()) 132 else if (kinds[a.page] == .alert) 108 else if (kinds[a.page] == .form) a.preset.height() + 44 else if (kinds[a.page] == .fieldset) a.credits.height() + 44 else if (kinds[a.page] == .field) 148 else if (a.textPage()) a.specimen().h + 70 else if (kinds[a.page] == .tabs) 170 else if (a.disclosurePage()) a.disclosureHeight() + 44 else if (a.choicePage()) 192 else if (a.rangePage()) 128 else 80 };
         if (theme.relief) c.shadow(surface, 12, 4, 3, theme);
         c.rounded(surface, 12, theme.panel);
-        if (kinds[a.page] != .alert and !a.textPage() and !a.disclosurePage() and kinds[a.page] != .tabs and kinds[a.page] != .fieldset and kinds[a.page] != .form) c.text(260, 214, switch (kinds[a.page]) {
+        if (!a.containerPage() and kinds[a.page] != .alert and !a.textPage() and !a.disclosurePage() and kinds[a.page] != .tabs and kinds[a.page] != .fieldset and kinds[a.page] != .form) c.text(260, 214, switch (kinds[a.page]) {
             .form, .fieldset, .field, .input_group, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible => unreachable,
             .switch_control => "Show guides",
             .select => a.preview_scale.name,
@@ -439,8 +449,9 @@ const App = struct {
             .sheet => "Viewer inspector",
             .kbd => "Open command palette",
             .avatar => "Maya Chen",
+            .spinner => "Rendering proxy",
             .separator => "Audio tracks",
-            .alert => unreachable,
+            .card, .frame, .empty, .group, .skeleton, .alert => unreachable,
             .dialog => "Viewer preferences",
             .alert_dialog => a.markerStatus(),
             .toggle => "Text style",
@@ -465,6 +476,29 @@ const App = struct {
             .progress => (ui.Progress{ .fraction = 0.62 }).draw(c, a.specimen(), theme),
             .badge => (ui.Badge{ .label = "In review" }).draw(c, a.specimen(), theme),
             .button => a.button.draw(c, a.specimen(), interactive_theme, a.focus == .specimen),
+            .spinner => (ui.Spinner{}).draw(c, a.specimen(), theme, a.loading_tick, a.reduced_motion),
+            .skeleton => {
+                const r = a.specimen();
+                for ([_]i32{ 3, 2, 1 }, 0..) |fraction, i| (ui.Skeleton{}).draw(c, .{ .x = r.x + 12, .y = r.y + 12 + @as(i32, @intCast(i)) * 24, .w = @divTrunc((r.w - 24) * fraction, 4), .h = 12 }, theme, a.loading_tick, a.reduced_motion);
+            },
+            .card => {
+                const body = (ui.Card{ .title = "Interview A" }).draw(c, a.specimen(), theme);
+                c.text(body.x, body.y, "Camera 02  /  24 fps", theme.muted);
+            },
+            .frame => {
+                const body = (ui.Frame{ .caption = "Audio preview" }).draw(c, a.specimen(), theme);
+                for (0..48) |i| {
+                    const h: i32 = 6 + @as(i32, @intCast((i * 17 + i * i) % 32));
+                    c.pill(.{ .x = body.x + 12 + @divTrunc((body.w - 24) * @as(i32, @intCast(i)), 48), .y = body.y + @divTrunc(body.h - h, 2), .w = 3, .h = h }, theme.accent);
+                }
+            },
+            .empty => (ui.Empty{ .title = "No markers yet", .description = "Press M during playback to add a marker." }).draw(c, a.specimen(), theme),
+            .group => {
+                var r = a.specimen();
+                r.h = 34;
+                r.y += 28;
+                for ([_][:0]const u8{ "Video", "Audio", "Captions" }, 0..) |label, i| (ui.Badge{ .label = label }).draw(c, (ui.Group{}).item(r, i, 3).?, theme);
+            },
             .kbd => a.shortcut.draw(c, a.specimen(), theme),
             .avatar => a.avatar.draw(c, a.specimen(), theme),
             .separator => (ui.Separator{}).draw(c, a.specimen(), theme),
@@ -711,7 +745,7 @@ const App = struct {
                     _ = a.tabs.select(i);
                     a.panel_focus = false;
                 },
-                .kbd, .avatar, .separator, .alert, .progress, .badge => {},
+                .card, .frame, .empty, .group, .spinner, .skeleton, .kbd, .avatar, .separator, .alert, .progress, .badge => {},
                 .textarea, .input, .label, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => {},
             }
         }
@@ -994,14 +1028,14 @@ const App = struct {
                 .checkbox_group => {
                     if (activate) _ = a.overlays.activate(a.overlays.cursor) else _ = a.overlays.move(!back, true);
                 },
-                .autocomplete, .combobox, .select, .form, .fieldset, .field, .input_group, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .kbd, .avatar, .separator, .alert, .progress, .badge, .slider, .meter => {},
+                .autocomplete, .combobox, .select, .form, .fieldset, .field, .input_group, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .card, .frame, .empty, .group, .spinner, .skeleton, .kbd, .avatar, .separator, .alert, .progress, .badge, .slider, .meter => {},
             },
         }
     }
 
     fn interactive(a: App) bool {
         return switch (kinds[a.page]) {
-            .kbd, .avatar, .separator, .alert, .progress, .badge, .meter => false,
+            .card, .frame, .empty, .group, .spinner, .skeleton, .kbd, .avatar, .separator, .alert, .progress, .badge, .meter => false,
             .slider => !a.opacity.disabled,
             .button => !a.button.disabled,
             .toggle => !a.bold.disabled,
@@ -1075,6 +1109,15 @@ const ExplorerAccess = struct {
                 n.disabled = covered;
                 break :blk n;
             },
+            .card, .frame, .empty, .group, .spinner, .skeleton => .{ .name = switch (kinds[app.page]) {
+                .card => "Interview A",
+                .frame => "Audio preview",
+                .empty => "No markers yet",
+                .group => "Track types",
+                .spinner => "Rendering proxy",
+                .skeleton => "Loading clip details",
+                else => unreachable,
+            }, .role = if (kinds[app.page] == .spinner or kinds[app.page] == .skeleton) .notification else .group, .focused = false, .disabled = false },
             .kbd => app.shortcut.node(),
             .avatar => app.avatar.node(),
             .separator => .{ .name = "Audio track divider", .role = .separator, .disabled = false, .focused = false },
@@ -1123,6 +1166,11 @@ const ExplorerAccess = struct {
             a.specimen = access.add(a.tree.window, info, control_id);
         }
         access.update(a.specimen.?, info);
+        if (changed and kinds[app.page] == .group) for ([_][:0]const u8{ "Video", "Audio", "Captions" }) |label| {
+            _ = access.add(a.specimen.?, .{ .name = label, .role = .label, .disabled = false, .focused = false }, 0);
+        };
+        if (kinds[app.page] == .empty) access.chez_description(a.specimen.?, "Press M during playback to add a marker.");
+        if (kinds[app.page] == .card) access.chez_description(a.specimen.?, "Camera 02  /  24 fps");
         if (kinds[app.page] == .alert) access.chez_description(a.specimen.?, app.alert.description.ptr);
         if (kinds[app.page] == .alert_dialog) access.chez_description(a.specimen.?, app.markerStatus().ptr);
         if (covered) {
@@ -1482,6 +1530,13 @@ pub fn main(init: std.process.Init) !void {
         const now = s.SDL_GetTicks();
         const before = app.hover;
         var animating = app.animate(now - previous);
+        if ((kinds[app.page] == .spinner or kinds[app.page] == .skeleton) and !app.reduced_motion and !capture) {
+            const quantum: u64 = if (kinds[app.page] == .spinner) 90 else 60;
+            const tick = now - now % quantum;
+            dirty = dirty or app.loading_tick != tick;
+            app.loading_tick = tick;
+            animating = true;
+        }
         if (app.modalPage()) {
             const old = app.currentDialog().reveal.value;
             const moving = app.currentDialog().advance(now - previous, app.reduced_motion or capture);
