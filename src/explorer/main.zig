@@ -120,7 +120,8 @@ const App = struct {
     overlays: ui.CheckboxGroup = .{ .name = "Viewer overlays", .options = &.{} },
     markers: usize = 0,
     clip: ui.Combobox(4, 256) = ui.Combobox(4, 256).init("Source clip", &.{ .{ .label = "Wide shot" }, .{ .label = "Interview A" }, .{ .label = "Interview B" }, .{ .label = "Cutaway" } }) catch unreachable,
-    browsing_clips: bool = false,
+    marker: ui.Autocomplete(4, 256) = ui.Autocomplete(4, 256).init("Marker label", &.{ .{ .label = "Scene change" }, .{ .label = "Scene end" }, .{ .label = "Dialogue" }, .{ .label = "Music cue" } }, "") catch unreachable,
+    browsing_suggestions: bool = false,
     preview_scale: ui.Select = ui.Select.init("Preview resolution", &.{ .{ .label = "Full" }, .{ .label = "Proxy", .disabled = true }, .{ .label = "Half" }, .{ .label = "Quarter" } }) catch unreachable,
     preset: ui.Form(256, 2) = .{
         .name = "Create preset",
@@ -168,11 +169,17 @@ const App = struct {
             a.saved_preset = .{ ui.Input(256).init(values[0]) catch unreachable, ui.Input(256).init(values[1]) catch unreachable };
         } else a.saved_preset = null;
     }
+    fn suggestionPage(a: *const App) bool {
+        return kinds[a.page] == .combobox or kinds[a.page] == .autocomplete;
+    }
+    fn suggestions(a: *App) *ui.Combobox(4, 256) {
+        return if (kinds[a.page] == .autocomplete) &a.marker.control else &a.clip;
+    }
     fn pointer(a: *App, x: i32, y: i32) bool {
         a.pointer_x = x;
         a.pointer_y = y;
         a.hovered = switch (kinds[a.page]) {
-            .combobox => if (a.specimen().contains(x, y)) 0 else if (a.clip.view().hit(a.clip.popup(a.specimen(), a.height - 8), x, y) != null) 1 else null,
+            .autocomplete, .combobox => if (a.specimen().contains(x, y)) 0 else if (a.suggestions().view().hit(a.suggestions().popup(a.specimen(), a.height - 8), x, y) != null) 1 else null,
             .select => if (a.specimen().contains(x, y)) 0 else if (a.preview_scale.hit(a.preview_scale.popup(a.specimen(), a.height - 8), x, y) != null) 1 else null,
             .fieldset => a.credits.hit(a.specimen(), x, y),
             .form => if (a.preset.buttonRect(a.specimen()).contains(x, y)) 2 else a.preset.fieldset.hit(a.specimen(), x, y),
@@ -284,7 +291,7 @@ const App = struct {
         if (a.choicePage()) return .{ .x = 252, .y = 232, .w = @min(576, a.width - 288), .h = 132 };
         const w: i32 = switch (kinds[a.page]) {
             .select => 172,
-            .combobox => 224,
+            .autocomplete, .combobox => 224,
             .segmented_control => 240,
             .switch_control => 46,
             .checkbox => 24,
@@ -296,7 +303,7 @@ const App = struct {
         };
         const h: i32 = switch (kinds[a.page]) {
             .select => 40,
-            .combobox => 42,
+            .autocomplete, .combobox => 42,
             .switch_control, .checkbox => 24,
             .progress => 8,
             .badge => 28,
@@ -329,7 +336,7 @@ const App = struct {
         c.rounded(.{ .x = r.x - 1, .y = r.y - 1, .w = r.w + 2, .h = r.h + 2 }, radius + 1, base);
     }
 
-    fn draw(a: App, c: Canvas) void {
+    fn draw(a: *App, c: Canvas) void {
         const theme = if (a.appearance.selected == 0) ui.Theme.dark else ui.Theme.light;
         c.color(theme.background);
         _ = s.SDL_RenderClear(c.renderer);
@@ -355,7 +362,7 @@ const App = struct {
             .form, .fieldset, .field, .input_group, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible => unreachable,
             .switch_control => "Show guides",
             .select => a.preview_scale.name,
-            .combobox => a.clip.picker.name,
+            .autocomplete, .combobox => a.suggestions().picker.name,
             .checkbox => "Snap to grid",
             .progress => "Exporting",
             .badge => "Review status",
@@ -391,14 +398,14 @@ const App = struct {
             .meter => a.storage.draw(c, a.specimen(), theme),
             .field => a.export_name.draw(c, a.labelRect(), a.specimen(), theme, a.focus == .specimen, a.keyboard_focus),
             .select => a.preview_scale.draw(c, a.specimen(), theme, a.focus == .specimen and a.keyboard_focus, a.hover[0]),
-            .combobox => {
+            .autocomplete, .combobox => {
                 const r = a.specimen();
                 if (a.focus == .specimen and a.keyboard_focus) c.rounded(.{ .x = r.x - 2, .y = r.y - 2, .w = r.w + 4, .h = r.h + 4 }, 10, theme.accent);
                 c.rounded(r, 8, theme.background);
                 var edit = r;
                 edit.w -= 30;
-                a.clip.editor.drawContent(c, edit, theme, a.focus == .specimen and !a.browsing_clips);
-                ui.Select.drawChevron(c, r, theme, a.clip.picker.opened);
+                a.suggestions().editor.drawContent(c, edit, theme, a.focus == .specimen and !a.browsing_suggestions);
+                ui.Select.drawChevron(c, r, theme, a.suggestions().picker.opened);
             },
             .fieldset => a.credits.draw(c, a.specimen(), theme, a.focus == .specimen, a.keyboard_focus),
             .form => {
@@ -478,26 +485,26 @@ const App = struct {
             popup_canvas.opacity = a.preview_scale.reveal.value;
             a.preview_scale.drawPopup(popup_canvas, a.preview_scale.popup(a.specimen(), a.height - 8), theme);
         }
-        if (kinds[a.page] == .combobox) {
+        if (a.suggestionPage()) {
             var popup_canvas = c;
-            popup_canvas.opacity = a.clip.picker.reveal.value;
-            a.clip.drawPopup(popup_canvas, a.clip.popup(a.specimen(), a.height - 8), theme);
+            popup_canvas.opacity = a.suggestions().picker.reveal.value;
+            a.suggestions().drawPopup(popup_canvas, a.suggestions().popup(a.specimen(), a.height - 8), theme);
         }
     }
 
     fn click(a: *App, x: i32, y: i32) void {
-        if (kinds[a.page] == .combobox and a.clip.picker.opened) {
-            const p = a.clip.popup(a.specimen(), a.height - 8);
+        if (a.suggestionPage() and a.suggestions().picker.opened) {
+            const p = a.suggestions().popup(a.specimen(), a.height - 8);
             if (p.contains(x, y)) {
-                if (a.clip.view().hit(p, x, y)) |i| {
-                    _ = a.clip.commit(i);
-                    a.browsing_clips = false;
+                if (a.suggestions().view().hit(p, x, y)) |i| {
+                    _ = a.suggestions().commit(i);
+                    a.browsing_suggestions = false;
                 }
                 return;
             }
             if (!a.specimen().contains(x, y)) {
-                a.clip.cancel();
-                a.browsing_clips = false;
+                a.suggestions().cancel();
+                a.browsing_suggestions = false;
             }
         }
         if (kinds[a.page] == .select and a.preview_scale.opened) {
@@ -568,9 +575,9 @@ const App = struct {
                 .checkbox => a.checkbox.activate(),
                 .form, .fieldset, .field => {},
                 .select => a.preview_scale.open(),
-                .combobox => {
-                    a.clip.open();
-                    a.browsing_clips = false;
+                .autocomplete, .combobox => {
+                    a.suggestions().open();
+                    a.browsing_suggestions = false;
                 },
                 .input_group => if (a.filter.actionRect(a.specimen()).contains(x, y)) {
                     if (a.filter.action.release()) a.clearFilter();
@@ -596,40 +603,45 @@ const App = struct {
     }
 
     fn key(a: *App, code: s.SDL_Keycode, shift: bool) void {
-        if (kinds[a.page] == .combobox and a.focus == .specimen) {
+        if (a.suggestionPage() and a.focus == .specimen) {
             a.keyboard_focus = true;
             switch (code) {
                 s.SDLK_TAB, s.SDLK_ESCAPE => {
-                    a.clip.cancel();
-                    a.browsing_clips = false;
+                    a.suggestions().cancel();
+                    a.browsing_suggestions = false;
                     if (code != s.SDLK_TAB) return;
                 },
                 s.SDLK_RETURN => {
-                    if (a.clip.picker.opened) {
-                        if (a.clip.commit(a.clip.cursor)) a.browsing_clips = false;
-                    } else a.clip.open();
+                    if (a.suggestions().picker.opened) {
+                        if (a.suggestions().free_text and !a.browsing_suggestions) a.suggestions().cancel() else if (a.suggestions().commit(a.suggestions().cursor)) a.browsing_suggestions = false;
+                    } else a.suggestions().open();
                     return;
                 },
                 s.SDLK_UP, s.SDLK_DOWN => {
-                    a.clip.move(code == s.SDLK_DOWN);
-                    a.browsing_clips = a.clip.cursor < a.clip.count;
+                    if (a.suggestions().free_text and !a.browsing_suggestions) {
+                        a.suggestions().open();
+                        var view = a.suggestions().view();
+                        view.edge(code == s.SDLK_UP);
+                        a.suggestions().cursor = view.active;
+                    } else a.suggestions().move(code == s.SDLK_DOWN);
+                    a.browsing_suggestions = a.suggestions().cursor < a.suggestions().count;
                     return;
                 },
                 s.SDLK_BACKSPACE, s.SDLK_DELETE => {
-                    a.clip.open();
-                    a.clip.editor.erase(code == s.SDLK_BACKSPACE);
-                    a.clip.filter();
-                    a.browsing_clips = false;
+                    a.suggestions().open();
+                    a.suggestions().editor.erase(code == s.SDLK_BACKSPACE);
+                    a.suggestions().filter();
+                    a.browsing_suggestions = false;
                     return;
                 },
                 s.SDLK_LEFT, s.SDLK_RIGHT => {
-                    a.clip.editor.move(code == s.SDLK_RIGHT);
-                    a.browsing_clips = false;
+                    a.suggestions().editor.move(code == s.SDLK_RIGHT);
+                    a.browsing_suggestions = false;
                     return;
                 },
                 s.SDLK_HOME, s.SDLK_END => {
-                    a.clip.editor.lineEdge(code == s.SDLK_END);
-                    a.browsing_clips = false;
+                    a.suggestions().editor.lineEdge(code == s.SDLK_END);
+                    a.browsing_suggestions = false;
                     return;
                 },
                 else => return,
@@ -856,7 +868,7 @@ const App = struct {
                 .checkbox_group => {
                     if (activate) _ = a.overlays.activate(a.overlays.cursor) else _ = a.overlays.move(!back, true);
                 },
-                .combobox, .select, .form, .fieldset, .field, .input_group, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .progress, .badge, .slider, .meter => {},
+                .autocomplete, .combobox, .select, .form, .fieldset, .field, .input_group, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .progress, .badge, .slider, .meter => {},
             },
         }
     }
@@ -891,7 +903,7 @@ const ExplorerAccess = struct {
     form_button: *access.Node = undefined,
     form_result: ?*access.Node = null,
     select_list: ?*access.Node = null,
-    clip_revision: usize = 0,
+    suggestions_revision: usize = 0,
     panels: [2]?*access.Node = .{ null, null },
     tab_panel: ?*access.Node = null,
     tab_index: usize = 0,
@@ -919,7 +931,7 @@ const ExplorerAccess = struct {
         for (app.appearance.labels, 0..) |label, i| access.update(a.theme[i], control(label, window_focused and app.focus == .appearance and i == app.appearance.selected, i == app.appearance.selected));
         const info: ui.AccessibleNode = switch (kinds[app.page]) {
             .select => app.preview_scale.node(focused),
-            .combobox => .{ .name = app.clip.picker.name, .role = .combobox, .expanded = app.clip.picker.opened, .focused = focused and !app.browsing_clips, .disabled = false },
+            .autocomplete, .combobox => .{ .name = app.suggestions().picker.name, .role = .combobox, .expanded = app.suggestions().picker.opened, .focused = focused and !app.browsing_suggestions, .disabled = false },
             .button => app.button.node(focused),
             .fieldset => app.credits.node(),
             .form => app.preset.node(),
@@ -965,24 +977,24 @@ const ExplorerAccess = struct {
             a.specimen = access.add(a.tree.window, info, control_id);
         }
         access.update(a.specimen.?, info);
-        if (kinds[app.page] == .select or kinds[app.page] == .combobox) {
-            const editable = kinds[app.page] == .combobox;
-            const picker = if (editable) app.clip.view() else app.preview_scale;
+        if (kinds[app.page] == .select or app.suggestionPage()) {
+            const editable = app.suggestionPage();
+            const picker = if (editable) app.suggestions().view() else app.preview_scale;
             if (editable) {
-                access.chez_text(a.specimen.?, app.clip.editor.value().ptr, @intCast(app.clip.editor.offset()));
-                access.chez_description(a.specimen.?, app.clip.source[app.clip.picker.selected].label.ptr);
-                if (a.clip_revision != app.clip.revision) {
+                access.chez_text(a.specimen.?, app.suggestions().editor.value().ptr, @intCast(app.suggestions().editor.offset()));
+                access.chez_description(a.specimen.?, if (kinds[app.page] == .autocomplete) "Type a label or choose a suggestion." else app.suggestions().source[app.suggestions().picker.selected].label.ptr);
+                if (a.suggestions_revision != app.suggestions().revision) {
                     if (a.select_list) |list| access.remove(a.specimen.?, list);
                     a.select_list = null;
-                    a.clip_revision = app.clip.revision;
+                    a.suggestions_revision = app.suggestions().revision;
                 }
             } else access.chez_description(a.specimen.?, picker.options[picker.selected].label.ptr);
             if (picker.opened) {
                 const fresh = a.select_list == null;
-                if (fresh) a.select_list = access.add(a.specimen.?, .{ .name = if (editable) "Matching clips" else "Resolution options", .role = .list_box, .disabled = false, .focused = false }, 0);
+                if (fresh) a.select_list = access.add(a.specimen.?, .{ .name = if (kinds[app.page] == .autocomplete) "Suggested labels" else if (editable) "Matching clips" else "Resolution options", .role = .list_box, .disabled = false, .focused = false }, 0);
                 if (editable and picker.options.len == 0 and fresh) _ = access.add(a.select_list.?, .{ .name = "No matches", .role = .label, .focused = false, .disabled = false }, 0);
                 for (picker.options, 0..) |_, i| {
-                    const option = picker.optionNode(i, focused and (!editable or app.browsing_clips));
+                    const option = picker.optionNode(i, focused and (!editable or app.browsing_suggestions));
                     if (fresh) a.children[i] = access.add(a.select_list.?, option, @intCast(control_id + 1 + i)) else access.update(a.children[i], option);
                 }
             } else if (a.select_list) |list| {
@@ -1102,8 +1114,8 @@ const ExplorerAccess = struct {
     fn activate(ptr: *anyopaque, id: c_uint) callconv(.c) bool {
         const app: *App = @ptrCast(@alignCast(ptr));
         if (id >= 1 and id <= kinds.len) {
-            app.clip.cancel();
-            app.browsing_clips = false;
+            app.suggestions().cancel();
+            app.browsing_suggestions = false;
             app.preview_scale.cancel();
             if (kinds[app.page] == .field and app.focus == .specimen) _ = app.export_name.validate();
             if (kinds[app.page] == .number_field) app.frames.commit();
@@ -1112,18 +1124,18 @@ const ExplorerAccess = struct {
             app.focus = .catalog;
             app.button.down = false;
         } else if (id >= theme_id and id < theme_id + 2) {
-            app.clip.cancel();
-            app.browsing_clips = false;
+            app.suggestions().cancel();
+            app.browsing_suggestions = false;
             app.preview_scale.cancel();
             if (kinds[app.page] == .field and app.focus == .specimen) _ = app.export_name.validate();
             app.appearance.selected = id - theme_id;
             app.focus = .appearance;
-        } else if (kinds[app.page] == .combobox and id >= control_id) {
+        } else if (app.suggestionPage() and id >= control_id) {
             app.focus = .specimen;
-            app.browsing_clips = false;
+            app.browsing_suggestions = false;
             if (id == control_id) {
-                if (app.clip.picker.opened) app.clip.cancel() else app.clip.open();
-            } else if (!app.clip.commit(id - control_id - 1)) return false;
+                if (app.suggestions().picker.opened) app.suggestions().cancel() else app.suggestions().open();
+            } else if (!app.suggestions().commit(id - control_id - 1)) return false;
         } else if (kinds[app.page] == .select and id >= control_id) {
             app.focus = .specimen;
             if (id == control_id) {
@@ -1204,11 +1216,11 @@ pub fn main(init: std.process.Init) !void {
             app.preview_scale.open();
             app.preview_scale.move(true);
         }
-        if (args.len >= 9 and kinds[app.page] == .combobox and std.mem.eql(u8, args[8], "filtered")) {
+        if (args.len >= 9 and app.suggestionPage() and std.mem.eql(u8, args[8], "filtered")) {
             app.focus = .specimen;
-            try app.clip.insert("inter");
-            app.clip.move(true);
-            app.browsing_clips = true;
+            try app.suggestions().insert(if (kinds[app.page] == .autocomplete) "scene" else "inter");
+            app.suggestions().move(true);
+            app.browsing_suggestions = true;
         }
         if (args.len >= 9 and kinds[app.page] == .field and std.mem.eql(u8, args[8], "invalid")) {
             _ = app.export_name.validate();
@@ -1279,12 +1291,12 @@ pub fn main(init: std.process.Init) !void {
         const over_form = kinds[app.page] == .form and for (0..app.preset.fieldset.fields.len) |i| {
             if (app.preset.fieldset.editRect(app.specimen(), i).contains(app.pointer_x, app.pointer_y)) break true;
         } else false;
-        const cursor = if (over_credit or over_form or ((app.textPage() or kinds[app.page] == .combobox) and edit_bounds.contains(app.pointer_x, app.pointer_y))) ibeam else if (clickable or (app.textPage() and app.labelRect().contains(app.pointer_x, app.pointer_y))) hand else s.SDL_GetDefaultCursor();
+        const cursor = if (over_credit or over_form or ((app.textPage() or app.suggestionPage()) and edit_bounds.contains(app.pointer_x, app.pointer_y))) ibeam else if (clickable or (app.textPage() and app.labelRect().contains(app.pointer_x, app.pointer_y))) hand else s.SDL_GetDefaultCursor();
         if (cursor != null and cursor != last_cursor) {
             _ = s.SDL_SetCursor(cursor);
             last_cursor = cursor;
         }
-        const editing = !capture and (kinds[app.page] == .combobox or app.textPage() or kinds[app.page] == .fieldset or (kinds[app.page] == .form and !app.preset.button_focus)) and app.focus == .specimen and (kinds[app.page] != .input_group or app.filter.focus == .entry) and s.SDL_GetWindowFlags(window) & s.SDL_WINDOW_INPUT_FOCUS != 0;
+        const editing = !capture and (app.suggestionPage() or app.textPage() or kinds[app.page] == .fieldset or (kinds[app.page] == .form and !app.preset.button_focus)) and app.focus == .specimen and (kinds[app.page] != .input_group or app.filter.focus == .entry) and s.SDL_GetWindowFlags(window) & s.SDL_WINDOW_INPUT_FOCUS != 0;
         if (editing != s.SDL_TextInputActive(window)) {
             if (editing) {
                 _ = s.SDL_StartTextInput(window);
@@ -1298,8 +1310,8 @@ pub fn main(init: std.process.Init) !void {
         const now = s.SDL_GetTicks();
         const before = app.hover;
         var animating = app.animate(now - previous);
-        if (kinds[app.page] == .select or kinds[app.page] == .combobox) {
-            const picker = if (kinds[app.page] == .combobox) &app.clip.picker else &app.preview_scale;
+        if (kinds[app.page] == .select or app.suggestionPage()) {
+            const picker = if (app.suggestionPage()) &app.suggestions().picker else &app.preview_scale;
             const old = picker.reveal.value;
             const moving = picker.reveal.advance(if (picker.opened) 1 else 0, now - previous, 120, app.reduced_motion or capture);
             animating = animating or moving;
@@ -1394,9 +1406,9 @@ pub fn main(init: std.process.Init) !void {
             },
             s.SDL_EVENT_QUIT => return,
             s.SDL_EVENT_TEXT_INPUT => if (editing and event.text.text != null) {
-                if (kinds[app.page] == .combobox) {
-                    app.clip.insert(std.mem.span(event.text.text)) catch continue;
-                    app.browsing_clips = false;
+                if (app.suggestionPage()) {
+                    app.suggestions().insert(std.mem.span(event.text.text)) catch continue;
+                    app.browsing_suggestions = false;
                     dirty = true;
                     continue;
                 }
@@ -1419,8 +1431,8 @@ pub fn main(init: std.process.Init) !void {
             } else if (!event.key.repeat or ((app.textPage() or kinds[app.page] == .slider) and app.focus == .specimen and event.key.key != s.SDLK_TAB)) app.key(event.key.key, event.key.mod & s.SDL_KMOD_SHIFT != 0),
             s.SDL_EVENT_KEY_UP => app.keyUp(event.key.key),
             s.SDL_EVENT_WINDOW_FOCUS_LOST => {
-                app.clip.cancel();
-                app.browsing_clips = false;
+                app.suggestions().cancel();
+                app.browsing_suggestions = false;
                 app.preview_scale.cancel();
                 app.preset.button.down = false;
                 if (kinds[app.page] == .field and app.focus == .specimen) _ = app.export_name.validate();

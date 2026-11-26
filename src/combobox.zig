@@ -13,6 +13,7 @@ pub fn Combobox(comptime max_options: usize, comptime text_bytes: usize) type {
         count: usize = 0,
         cursor: usize = 0,
         revision: usize = 0,
+        free_text: bool = false,
 
         pub fn init(name: [:0]const u8, options: []const ui.Select.Option) !Self {
             if (options.len > max_options) return error.TooManyOptions;
@@ -25,13 +26,13 @@ pub fn Combobox(comptime max_options: usize, comptime text_bytes: usize) type {
         pub fn open(self: *Self) void {
             if (self.picker.opened) return;
             self.picker.open();
-            self.editor = .{};
+            if (!self.free_text) self.editor = .{};
             self.filter();
-            self.cursor = self.picker.selected;
+            if (!self.free_text) self.cursor = self.picker.selected;
         }
         pub fn cancel(self: *Self) void {
             self.picker.cancel();
-            self.editor = ui.Input(text_bytes).init(self.source[self.picker.selected].label) catch unreachable;
+            if (!self.free_text) self.editor = ui.Input(text_bytes).init(self.source[self.picker.selected].label) catch unreachable;
         }
         pub fn filter(self: *Self) void {
             self.count = 0;
@@ -52,6 +53,7 @@ pub fn Combobox(comptime max_options: usize, comptime text_bytes: usize) type {
         }
         pub fn commit(self: *Self, index: usize) bool {
             if (index >= self.count or !self.picker.commit(self.indices[index])) return false;
+            if (self.free_text) self.editor = ui.Input(text_bytes).init(self.source[self.picker.selected].label) catch unreachable;
             self.cancel();
             return true;
         }
@@ -60,7 +62,7 @@ pub fn Combobox(comptime max_options: usize, comptime text_bytes: usize) type {
             v.options = self.results[0..self.count];
             v.active = self.cursor;
             v.selected = max_options;
-            for (self.indices[0..self.count], 0..) |source, i| if (source == self.picker.selected) {
+            for (self.indices[0..self.count], 0..) |source, i| if (if (self.free_text) std.mem.eql(u8, self.editor.value(), self.source[source].label) else source == self.picker.selected) {
                 v.selected = i;
                 break;
             };

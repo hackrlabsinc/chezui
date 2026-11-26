@@ -390,3 +390,23 @@ wait(lambda: matching() == ["No matches"], "empty result exposed")
 subprocess.run(["xdotool", "key", "Return", "Escape"], check=True)
 wait(lambda: clip.description == "Interview B" and clip.childCount == 0, "empty result cannot commit")
 print("Source clip: INTER → Interview A/B; Down + Enter commits Interview B; Escape discards cut and restores editor focus; no matches cannot commit")
+
+marker = specimen("Autocomplete", "Marker label", spi.ROLE_COMBO_BOX)
+text = marker.queryText()
+subprocess.run(["xdotool", "key", "Tab", "type", "SCENE"], check=True)
+def suggestions():
+    popup = find(marker, "Suggested labels")
+    return [child.name for child in popup] if popup else []
+wait(lambda: suggestions() == ["Scene change", "Scene end"] and text.getText(0, -1) == "SCENE", "filter marker suggestions")
+subprocess.run(["xdotool", "key", "Down", "Down"], check=True)
+wait(lambda: state(find(find(marker, "Suggested labels"), "Scene end"), spi.STATE_FOCUSED), "navigate to Scene end")
+assert text.getText(0, -1) == "SCENE"
+subprocess.run(["xdotool", "key", "Escape"], check=True)
+wait(lambda: marker.childCount == 0 and state(marker, spi.STATE_FOCUSED) and text.getText(0, -1) == "SCENE", "Escape preserves exact query")
+subprocess.run(["xdotool", "key", "Down", "Down", "Return"], check=True)
+wait(lambda: text.getText(0, -1) == "Scene end" and marker.childCount == 0 and state(marker, spi.STATE_FOCUSED), "accept highlighted suggestion")
+subprocess.run(["xdotool", "type", " at sunset"], check=True)
+wait(lambda: suggestions() == ["No matches"], "custom label has no suggestions")
+subprocess.run(["xdotool", "key", "Return", "Tab", "shift+Tab"], check=True)
+wait(lambda: marker.childCount == 0 and state(marker, spi.STATE_FOCUSED) and text.getText(0, -1) == "Scene end at sunset", "free text survives Enter and blur")
+print("Marker label: arrows focus suggestions without replacing SCENE; Escape preserves query; Enter accepts Scene end; unmatched free text survives blur and refocus")
