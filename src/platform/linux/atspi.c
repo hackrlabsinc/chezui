@@ -9,6 +9,7 @@ struct ChezAccessible {
   bool enabled, focused, pressed, attached;
   bool expandable, expanded;
   bool selected;
+  bool required, invalid;
 };
 typedef AtkObjectClass ChezAccessibleClass;
 static ChezAccessible *application;
@@ -214,6 +215,10 @@ static AtkStateSet *states(AtkObject *obj) {
   }
   if (node->focused)
     atk_state_set_add_state(set, ATK_STATE_FOCUSED);
+  if (node->required)
+    atk_state_set_add_state(set, ATK_STATE_REQUIRED);
+  if (node->invalid)
+    atk_state_set_add_state(set, ATK_STATE_INVALID_ENTRY);
   if (atk_object_get_role(obj) == ATK_ROLE_ENTRY) {
     atk_state_set_add_state(set, ((ChezEntry *)node)->multiline
                                      ? ATK_STATE_MULTI_LINE
@@ -321,6 +326,33 @@ void chez_expanded(ChezAccessible *node, bool expanded) {
   }
 }
 static AtkObject *get_root(void) { return ATK_OBJECT(application); }
+void chez_validation(ChezAccessible *node, bool required, bool invalid) {
+  if (node->required != required) {
+    node->required = required;
+    atk_object_notify_state_change(ATK_OBJECT(node), ATK_STATE_REQUIRED,
+                                   required);
+  }
+  if (node->invalid != invalid) {
+    node->invalid = invalid;
+    atk_object_notify_state_change(ATK_OBJECT(node), ATK_STATE_INVALID_ENTRY,
+                                   invalid);
+  }
+}
+void chez_field_description(ChezAccessible *entry, ChezAccessible *description,
+                            const char *message, bool link) {
+  if (link && !atk_object_get_description(ATK_OBJECT(entry))) {
+    atk_object_add_relationship(ATK_OBJECT(entry), ATK_RELATION_DESCRIBED_BY,
+                                ATK_OBJECT(description));
+  } else if (!link) {
+    atk_object_remove_relationship(ATK_OBJECT(entry), ATK_RELATION_DESCRIBED_BY,
+                                   ATK_OBJECT(description));
+    return;
+  }
+  if (g_strcmp0(atk_object_get_name(ATK_OBJECT(description)), message) != 0)
+    atk_object_set_name(ATK_OBJECT(description), message);
+  if (g_strcmp0(atk_object_get_description(ATK_OBJECT(entry)), message) != 0)
+    atk_object_set_description(ATK_OBJECT(entry), message);
+}
 void chez_multiline_text(ChezAccessible *node, const char *value, int caret) {
   ChezEntry *entry = (ChezEntry *)node;
   if (!entry->multiline) {

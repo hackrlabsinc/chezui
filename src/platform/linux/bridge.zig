@@ -52,9 +52,12 @@ pub fn add(parent: *Node, info: ui.AccessibleNode, id: c_uint) *Node {
     return child;
 }
 pub fn update(node: *Node, info: ui.AccessibleNode) void {
+    chez_validation(node, info.required, info.invalid);
     if (info.selected) |selected| chez_selected(node, selected);
     if (info.expanded) |open| chez_expanded(node, open);
     if (info.range) |r| chez_value(node, r.min, r.max, r.value, info.increment);
     chez_state(node, !info.disabled, info.focused, info.pressed orelse false);
 }
 pub const remove = chez_remove;
+extern fn chez_validation(node: *Node, required: bool, invalid: bool) void;
+pub extern fn chez_field_description(entry: *Node, description: *Node, message: [*:0]const u8, link: bool) void;

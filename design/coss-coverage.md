@@ -18,7 +18,7 @@
 - [ ] [Dialog](https://coss.com/ui/docs/components/dialog.md): A modal overlay for displaying content that requires user interaction.
 - [ ] [Drawer](https://coss.com/ui/docs/components/drawer.md): A panel that slides in from the edge of the screen with swipe gestures, snap points, and nested drawer support.
 - [ ] [Empty](https://coss.com/ui/docs/components/empty.md): A container for displaying empty state information.
-- [ ] [Field](https://coss.com/ui/docs/components/field.md): A wrapper component for form inputs with labels and validation.
+- [x] [Field](https://coss.com/ui/docs/components/field.md): A wrapper component for form inputs with labels and validation.
 - [ ] [Fieldset](https://coss.com/ui/docs/components/fieldset.md): A group of related form fields with a common label.
 - [ ] [Form](https://coss.com/ui/docs/components/form.md): A complete form implementation with validation and submission handling.
 - [ ] [Frame](https://coss.com/ui/docs/components/frame.md): A container component for displaying content in a frame.

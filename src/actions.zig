@@ -8,6 +8,8 @@ pub const AccessibleNode = struct {
     range: ?ui.Range = null,
     increment: f64 = 0,
     disabled: bool,
+    required: bool = false,
+    invalid: bool = false,
     focused: bool,
     pressed: ?bool = null,
     expanded: ?bool = null,

@@ -19,13 +19,14 @@ pub const Theme = struct {
     accent: u24,
     on_accent: u24 = 0xffffff,
     muted: u24 = 0xadadae,
+    error_ink: u24 = 0xf6a39b,
     shadow_color: u24 = 0x000000,
     shadow_opacity: f32 = 0.16,
     relief: bool = true,
     highlight: u24 = 0xffffff,
 
     pub const dark: Theme = .{ .background = 0x191a1c, .panel = 0x26272a, .raised = 0x404246, .ink = 0xf0f0ed, .accent = 0x0872bc };
-    pub const light: Theme = .{ .background = 0xedece8, .panel = 0xffffff, .raised = 0xdeddd7, .ink = 0x202022, .accent = 0x096fae, .muted = 0x595a5d, .shadow_opacity = 0.09 };
+    pub const light: Theme = .{ .background = 0xedece8, .panel = 0xffffff, .raised = 0xdeddd7, .ink = 0x202022, .accent = 0x096fae, .muted = 0x595a5d, .shadow_opacity = 0.09, .error_ink = 0x9f342b };
 };
 
 /// A raised face lit from above. Flat themes retain identical layout and hit areas.
@@ -71,6 +72,7 @@ pub const Component = enum {
     textarea,
     number_field,
     input_group,
+    field,
 
     pub fn title(kind: Component) [:0]const u8 {
         return switch (kind) {
@@ -91,6 +93,7 @@ pub const Component = enum {
             .textarea => "Textarea",
             .number_field => "Number field",
             .input_group => "Input group",
+            .field => "Field",
             .checkbox => "Checkbox",
             .progress => "Progress",
             .badge => "Badge",
@@ -158,6 +161,10 @@ test {
 }
 pub const Input = @import("input.zig").Input;
 pub const InputGroup = @import("input_group.zig").InputGroup;
+pub const Field = @import("field.zig").Field;
+test {
+    _ = @import("field.zig");
+}
 pub const Textarea = @import("input.zig").Textarea;
 pub const Label = @import("input.zig").Label;
 test {
