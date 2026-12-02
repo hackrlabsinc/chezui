@@ -198,6 +198,32 @@ const Canvas = struct {
     }
 };
 
+fn copyText(text: []const u8) void {
+    if (text.len == 0) return;
+    var buffer: [1024:0]u8 = undefined;
+    const n = @min(text.len, buffer.len);
+    @memcpy(buffer[0..n], text[0..n]);
+    buffer[n] = 0;
+    _ = s.SDL_SetClipboardText(&buffer);
+}
+
+/// Clipboard text that fits `buffer`. Single-line targets get line breaks and tabs as spaces.
+fn clipboardText(buffer: []u8, multiline: bool) []const u8 {
+    const raw = s.SDL_GetClipboardText() orelse return "";
+    defer s.SDL_free(raw);
+    const text = std.mem.span(raw);
+    var n: usize = 0;
+    for (text) |b| {
+        if (n == buffer.len) break;
+        if (b == '\r') continue;
+        buffer[n] = if (b == '\t' or (b == '\n' and !multiline)) ' ' else if (b < 32 and b != '\n') continue else b;
+        n += 1;
+    }
+    // Never split a UTF-8 sequence at the truncation point.
+    while (n > 0 and !std.unicode.utf8ValidateSlice(buffer[0..n])) n -= 1;
+    return buffer[0..n];
+}
+
 const App = struct {
     page: usize = 1,
     width: i32 = 960,
@@ -292,6 +318,10 @@ const App = struct {
     pointer_x: i32 = -1,
     pointer_y: i32 = -1,
     reduced_motion: bool = false,
+    /// Modifier keys held during the current key event.
+    mods: u16 = 0,
+    /// A pointer press in a text field that dragging extends into a selection.
+    text_drag: bool = false,
 
     const panel_titles = [_][:0]const u8{ "Frame size", "Sample rate", "Source file" };
     const panel_values = [_][:0]const u8{ "3840 × 2160", "48,000 Hz", "interview-01.mov" };
@@ -1172,11 +1202,10 @@ const App = struct {
                     s.SDLK_ESCAPE => a.dismissDialog(),
                     s.SDLK_TAB, s.SDLK_UP, s.SDLK_DOWN => q.move(code == s.SDLK_DOWN or (code == s.SDLK_TAB and !shift)),
                     s.SDLK_RETURN => a.dialogAction(q.cursor + 1),
-                    s.SDLK_BACKSPACE, s.SDLK_DELETE => {
-                        q.editor.erase(code == s.SDLK_BACKSPACE);
-                        q.filter();
+                    else => {
+                        const before = q.editor.revision;
+                        if (a.editKey(&q.editor, code) and before != q.editor.revision) q.filter();
                     },
-                    else => {},
                 }
                 return;
             }
@@ -1212,24 +1241,18 @@ const App = struct {
                     a.browsing_suggestions = a.suggestions().cursor < a.suggestions().count;
                     return;
                 },
-                s.SDLK_BACKSPACE, s.SDLK_DELETE => {
-                    a.suggestions().open();
-                    a.suggestions().editor.erase(code == s.SDLK_BACKSPACE);
-                    a.suggestions().filter();
-                    a.browsing_suggestions = false;
+                else => {
+                    const editor = &a.suggestions().editor;
+                    const before = editor.revision;
+                    if (a.editKey(editor, code)) {
+                        if (before != editor.revision) {
+                            a.suggestions().open();
+                            a.suggestions().filter();
+                        }
+                        a.browsing_suggestions = false;
+                    }
                     return;
                 },
-                s.SDLK_LEFT, s.SDLK_RIGHT => {
-                    a.suggestions().editor.move(code == s.SDLK_RIGHT);
-                    a.browsing_suggestions = false;
-                    return;
-                },
-                s.SDLK_HOME, s.SDLK_END => {
-                    a.suggestions().editor.lineEdge(code == s.SDLK_END);
-                    a.browsing_suggestions = false;
-                    return;
-                },
-                else => return,
             }
         }
         if (kinds[a.page] == .select and a.focus == .specimen) {
@@ -1290,49 +1313,31 @@ const App = struct {
                     a.frames.adjust(code == s.SDLK_UP);
                     return;
                 },
-                s.SDLK_LEFT, s.SDLK_RIGHT => {
-                    a.frames.editor.move(code == s.SDLK_RIGHT);
+                s.SDLK_V => {
+                    if (!a.pasteInto(ui.NumberField.insert, &a.frames)) return;
                     return;
                 },
-                s.SDLK_HOME, s.SDLK_END => {
-                    a.frames.editor.lineEdge(code == s.SDLK_END);
+                else => {
+                    _ = a.editKey(&a.frames.editor, code);
                     return;
                 },
-                s.SDLK_DELETE, s.SDLK_BACKSPACE => {
-                    a.frames.editor.erase(code == s.SDLK_BACKSPACE);
-                    return;
-                },
-                else => return,
             }
         }
         if ((a.textPage() or kinds[a.page] == .fieldset or kinds[a.page] == .form) and a.focus == .specimen and code != s.SDLK_TAB) {
             if (kinds[a.page] == .otp_field) {
-                switch (code) {
-                    s.SDLK_LEFT, s.SDLK_RIGHT => a.otp.editor.move(code == s.SDLK_RIGHT),
-                    s.SDLK_HOME, s.SDLK_END => a.otp.editor.lineEdge(code == s.SDLK_END),
-                    s.SDLK_BACKSPACE, s.SDLK_DELETE => a.otp.editor.erase(code == s.SDLK_BACKSPACE),
-                    else => {},
-                }
+                if (code == s.SDLK_V and a.pasteInto(@TypeOf(a.otp).insert, &a.otp)) return;
+                _ = a.editKey(&a.otp.editor, code);
                 return;
             }
             if (kinds[a.page] == .textarea) {
                 switch (code) {
                     s.SDLK_RETURN, s.SDLK_KP_ENTER => a.notes.insert("\n") catch {},
-                    s.SDLK_LEFT, s.SDLK_RIGHT => a.notes.move(code == s.SDLK_RIGHT),
-                    s.SDLK_HOME, s.SDLK_END => a.notes.lineEdge(code == s.SDLK_END),
-                    s.SDLK_DELETE, s.SDLK_BACKSPACE => a.notes.erase(code == s.SDLK_BACKSPACE),
-                    else => {},
+                    else => _ = a.editKey(&a.notes, code),
                 }
                 return;
             }
             const editor = if (kinds[a.page] == .form) &a.preset.fieldset.fields[a.preset.fieldset.current].editor else if (kinds[a.page] == .fieldset) &a.credits.fields[a.credits.current].editor else if (kinds[a.page] == .field) &a.export_name.editor else if (kinds[a.page] == .input_group) &a.filter.editor else &a.field;
-            switch (code) {
-                s.SDLK_LEFT, s.SDLK_RIGHT => editor.move(code == s.SDLK_RIGHT),
-                s.SDLK_HOME => editor.caret = 0,
-                s.SDLK_END => editor.caret = editor.len,
-                s.SDLK_DELETE, s.SDLK_BACKSPACE => editor.erase(code == s.SDLK_BACKSPACE),
-                else => {},
-            }
+            _ = a.editKey(editor, code);
             return;
         }
         if (kinds[a.page] == .tabs and a.focus == .specimen) {
@@ -1500,6 +1505,99 @@ const App = struct {
             .radio_group => a.quality.focusable(),
             else => true,
         };
+    }
+
+    /// Standard text editing for any editor: selection, word movement, and the clipboard.
+    /// Returns true when the key was an editing command.
+    fn editKey(a: *App, editor: anytype, code: s.SDL_Keycode) bool {
+        const shift = a.mods & s.SDL_KMOD_SHIFT != 0;
+        const ctrl = a.mods & s.SDL_KMOD_CTRL != 0;
+        switch (code) {
+            s.SDLK_LEFT, s.SDLK_RIGHT => editor.step(code == s.SDLK_RIGHT, shift, ctrl),
+            s.SDLK_HOME, s.SDLK_END => editor.edge(code == s.SDLK_END, shift, ctrl),
+            s.SDLK_BACKSPACE, s.SDLK_DELETE => if (ctrl) editor.eraseWord(code == s.SDLK_BACKSPACE) else editor.erase(code == s.SDLK_BACKSPACE),
+            s.SDLK_A => if (ctrl) editor.selectAll() else return false,
+            s.SDLK_C, s.SDLK_X => {
+                if (!ctrl) return false;
+                copyText(editor.selectedText());
+                if (code == s.SDLK_X) _ = editor.deleteSelection();
+            },
+            s.SDLK_V => {
+                if (!ctrl) return false;
+                var buffer: [1024]u8 = undefined;
+                editor.insert(clipboardText(&buffer, @hasDecl(@TypeOf(editor.*), "vertical"))) catch {};
+            },
+            else => return false,
+        }
+        return true;
+    }
+
+    /// Ctrl+V for fields that validate their own input, such as numbers and codes.
+    fn pasteInto(a: *App, comptime insert: anytype, target: anytype) bool {
+        if (a.mods & s.SDL_KMOD_CTRL == 0) return false;
+        var buffer: [1024]u8 = undefined;
+        _ = insert(target, clipboardText(&buffer, false));
+        return true;
+    }
+
+    /// Places the caret for a press in the current page's text field. Returns false when
+    /// (x, y) is outside every field. `clicks` of 2 and 3 select a word and a line.
+    fn placeText(a: *App, c: Canvas, x: i32, y: i32, extend: bool, clicks: u8) bool {
+        const Hit = struct {
+            fn apply(editor: anytype, n: u8) void {
+                if (n == 2) editor.selectWord() else if (n >= 3) editor.selectLine();
+            }
+        };
+        switch (kinds[a.page]) {
+            .form => if (a.preset.fieldset.hit(a.specimen(), x, y)) |i| {
+                const r = a.preset.fieldset.editRect(a.specimen(), i);
+                if (!r.contains(x, y)) return false;
+                a.preset.fieldset.fields[i].editor.place(c, r, x, extend);
+                Hit.apply(&a.preset.fieldset.fields[i].editor, clicks);
+                return true;
+            },
+            .fieldset => if (a.credits.hit(a.specimen(), x, y)) |i| {
+                const r = a.credits.editRect(a.specimen(), i);
+                if (!r.contains(x, y)) return false;
+                a.credits.fields[i].editor.place(c, r, x, extend);
+                Hit.apply(&a.credits.fields[i].editor, clicks);
+                return true;
+            },
+            .input_group => {
+                const r = a.filter.editRect(a.specimen());
+                if (!r.contains(x, y)) return false;
+                a.filter.editor.place(c, r, x, extend);
+                Hit.apply(&a.filter.editor, clicks);
+                return true;
+            },
+            .number_field => {
+                const r = ui.NumberField.editRect(a.specimen());
+                if (!r.contains(x, y)) return false;
+                a.frames.editor.place(c, r, x, extend);
+                Hit.apply(&a.frames.editor, clicks);
+                return true;
+            },
+            .otp_field => {
+                if (!a.specimen().contains(x, y)) return false;
+                a.otp.place(a.specimen(), x);
+                return true;
+            },
+            .textarea => {
+                if (!a.specimen().contains(x, y)) return false;
+                a.notes.placeMultiline(c, a.specimen(), x, y, extend);
+                Hit.apply(&a.notes, clicks);
+                return true;
+            },
+            .field, .input, .label => {
+                if (!a.specimen().contains(x, y)) return false;
+                const editor = if (kinds[a.page] == .field) &a.export_name.editor else &a.field;
+                editor.place(c, a.specimen(), x, extend);
+                Hit.apply(editor, clicks);
+                return true;
+            },
+            else => return false,
+        }
+        return false;
     }
 
     fn keyUp(a: *App, code: s.SDL_Keycode) void {
@@ -1717,7 +1815,7 @@ const ExplorerAccess = struct {
                     a.command_count = 0;
                     a.modal_controls[0] = access.add(a.modal.?, .{ .role = .entry, .name = "Search commands", .disabled = false, .focused = window_focused }, 0);
                 }
-                access.chez_text(a.modal_controls[0], q.editor.value().ptr, @intCast(q.editor.caret));
+                access.editor(a.modal_controls[0], &q.editor, false);
                 while (a.command_count > q.count) {
                     a.command_count -= 1;
                     access.remove(a.modal.?, a.command_nodes[a.command_count]);
@@ -1745,7 +1843,7 @@ const ExplorerAccess = struct {
             const editable = app.suggestionPage();
             const picker = if (editable) app.suggestions().view() else app.preview_scale;
             if (editable) {
-                access.chez_text(a.specimen.?, app.suggestions().editor.value().ptr, @intCast(app.suggestions().editor.offset()));
+                access.editor(a.specimen.?, &app.suggestions().editor, false);
                 access.chez_description(a.specimen.?, if (kinds[app.page] == .autocomplete) "Type a label or choose a suggestion." else app.suggestions().source[app.suggestions().picker.selected].label.ptr);
                 if (a.suggestions_revision != app.suggestions().revision) {
                     if (a.select_list) |list| access.remove(a.specimen.?, list);
@@ -1779,7 +1877,7 @@ const ExplorerAccess = struct {
                     access.chez_label_for(nodes[0], nodes[1], true);
                 } else access.update(nodes[1], entry);
                 access.chez_field_description(nodes[1], nodes[2], desc.ptr, true);
-                access.chez_text(nodes[1], field.editor.value().ptr, @intCast(field.editor.offset()));
+                access.editor(nodes[1], &field.editor, false);
             }
             const button = app.preset.button.node(focused and app.preset.button_focus);
             if (changed) a.form_button = access.add(a.specimen.?, button, control_id + 1) else access.update(a.form_button, button);
@@ -1797,7 +1895,7 @@ const ExplorerAccess = struct {
                     a.children[j + 1] = access.add(a.specimen.?, node, 0);
                     access.chez_label_for(a.children[j], a.children[j + 1], true);
                 } else access.update(a.children[j + 1], node);
-                access.chez_text(a.children[j + 1], field.editor.value().ptr, @intCast(field.editor.offset()));
+                access.editor(a.children[j + 1], &field.editor, false);
             }
         }
         if (app.textPage()) {
@@ -1821,12 +1919,12 @@ const ExplorerAccess = struct {
                 const desc = app.export_name.description();
                 if (changed) a.children[2] = access.add(a.specimen.?, .{ .name = desc, .role = .label, .focused = false, .disabled = false }, 0);
                 access.chez_field_description(a.children[1], a.children[2], desc.ptr, true);
-                access.chez_text(a.children[1], app.export_name.editor.value().ptr, @intCast(app.export_name.editor.offset()));
+                access.editor(a.children[1], &app.export_name.editor, false);
             } else if (grouped) {
-                access.chez_text(a.children[1], app.filter.editor.value().ptr, @intCast(app.filter.editor.offset()));
+                access.editor(a.children[1], &app.filter.editor, false);
                 const button = app.filter.action.node(focused and app.filter.focus == .action);
                 if (changed) a.children[2] = access.add(a.specimen.?, button, control_id + 2) else access.update(a.children[2], button);
-            } else if (kinds[app.page] == .otp_field) access.chez_text(a.children[1], app.otp.editor.value().ptr, @intCast(app.otp.editor.caret)) else if (kinds[app.page] == .textarea) access.chez_multiline_text(a.children[1], app.notes.value().ptr, @intCast(app.notes.offset())) else access.chez_text(a.children[1], app.field.value().ptr, @intCast(app.field.offset()));
+            } else if (kinds[app.page] == .otp_field) access.editor(a.children[1], &app.otp.editor, false) else if (kinds[app.page] == .textarea) access.editor(a.children[1], &app.notes, true) else access.editor(a.children[1], &app.field, false);
         }
         const count = switch (kinds[app.page]) {
             .calendar => @as(usize, app.calendar.cursor.daysInMonth()),
@@ -2033,6 +2131,14 @@ pub fn main(init: std.process.Init) !void {
             app.focus = .specimen;
         }
         if (args.len >= 9 and kinds[app.page] == .form and std.mem.eql(u8, args[8], "invalid")) app.submitPreset();
+        if (args.len >= 9 and std.mem.eql(u8, args[8], "selected")) {
+            app.focus = .specimen;
+            app.field.edge(true, false, true);
+            app.field.step(false, true, true);
+            // From "on" in the first line to "the" in the second, crossing the line break.
+            app.notes.anchor = 5;
+            app.notes.caret = 33;
+        }
         if (args.len >= 9 and std.mem.eql(u8, args[8], "focused")) {
             if (kinds[app.page] == .otp_field) _ = app.otp.insert("314");
             app.focus = .specimen;
@@ -2341,6 +2447,14 @@ pub fn main(init: std.process.Init) !void {
                     app.drawer.move(app.pointer_y);
                     dirty = true;
                 }
+                if (app.text_drag) {
+                    const field = app.specimen();
+                    const x = std.math.clamp(app.pointer_x, field.x, field.x + field.w - 1);
+                    // Above or below a single-line field selects to its start or end.
+                    const y = std.math.clamp(app.pointer_y, field.y, field.y + field.h - 1);
+                    _ = app.placeText(canvas, if (kinds[app.page] != .textarea and app.pointer_y < field.y) field.x else if (kinds[app.page] != .textarea and app.pointer_y >= field.y + field.h) field.x + field.w - 1 else x, y, true, 1);
+                    dirty = true;
+                }
                 if (app.scroll.grab != null) {
                     app.scroll.drag(app.specimen(), app.pointer_y);
                     dirty = true;
@@ -2390,9 +2504,12 @@ pub fn main(init: std.process.Init) !void {
                 if (kinds[app.page] == .field) app.export_name.editor.insert(std.mem.span(event.text.text)) catch continue else if (kinds[app.page] == .input_group) app.filter.editor.insert(std.mem.span(event.text.text)) catch continue else if (kinds[app.page] == .number_field) app.frames.insert(std.mem.span(event.text.text)) else if (kinds[app.page] == .textarea) app.notes.insert(std.mem.span(event.text.text)) catch continue else app.field.insert(std.mem.span(event.text.text)) catch continue;
                 dirty = true;
             },
-            s.SDL_EVENT_KEY_DOWN => if (editing and kinds[app.page] == .textarea and (event.key.key == s.SDLK_UP or event.key.key == s.SDLK_DOWN)) {
+            s.SDL_EVENT_KEY_DOWN => if (blk: {
+                app.mods = event.key.mod;
+                break :blk editing;
+            } and kinds[app.page] == .textarea and (event.key.key == s.SDLK_UP or event.key.key == s.SDLK_DOWN)) {
                 app.keyboard_focus = true;
-                app.notes.vertical(canvas, app.specimen().w - 28, event.key.key == s.SDLK_DOWN);
+                app.notes.vertical(canvas, app.specimen().w - 28, event.key.key == s.SDLK_DOWN, event.key.mod & s.SDL_KMOD_SHIFT != 0);
             } else if (!event.key.repeat or ((app.textPage() or kinds[app.page] == .slider) and app.focus == .specimen and event.key.key != s.SDLK_TAB)) app.key(event.key.key, event.key.mod & s.SDL_KMOD_SHIFT != 0),
             s.SDL_EVENT_KEY_UP => app.keyUp(event.key.key),
             s.SDL_EVENT_WINDOW_FOCUS_LOST => {
@@ -2402,6 +2519,10 @@ pub fn main(init: std.process.Init) !void {
                 app.scroll.grab = null;
                 app.drawer.drag_start = null;
                 app.toggle.press(false);
+                if (app.text_drag) {
+                    app.text_drag = false;
+                    _ = s.SDL_CaptureMouse(false);
+                }
                 app.suggestions().cancel();
                 app.browsing_suggestions = false;
                 app.preview_scale.cancel();
@@ -2413,7 +2534,18 @@ pub fn main(init: std.process.Init) !void {
                 app.opacity.dragging = false;
                 _ = s.SDL_CaptureMouse(false);
             },
-            s.SDL_EVENT_MOUSE_BUTTON_DOWN => if (event.button.button == s.SDL_BUTTON_RIGHT and kinds[app.page] == .context_menu and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
+            s.SDL_EVENT_MOUSE_BUTTON_DOWN => if (event.button.button == s.SDL_BUTTON_LEFT and !app.currentDialog().opened and blk: {
+                var press = event;
+                if (!s.SDL_ConvertEventToRenderCoordinates(renderer, &press)) break :blk false;
+                const extend = s.SDL_GetModState() & s.SDL_KMOD_SHIFT != 0;
+                break :blk app.placeText(canvas, @intFromFloat(@floor(press.button.x)), @intFromFloat(@floor(press.button.y)), extend, press.button.clicks);
+            }) {
+                // Single presses start a drag selection; double and triple clicks keep their word or line.
+                if (event.button.clicks == 1) {
+                    app.text_drag = true;
+                    _ = s.SDL_CaptureMouse(true);
+                }
+            } else if (event.button.button == s.SDL_BUTTON_RIGHT and kinds[app.page] == .context_menu and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
                 const x: i32 = @intFromFloat(event.button.x);
                 const y: i32 = @intFromFloat(event.button.y);
                 if (app.specimen().contains(x, y)) {
@@ -2489,22 +2621,6 @@ pub fn main(init: std.process.Init) !void {
                         app.drawer.release();
                         _ = s.SDL_CaptureMouse(false);
                         continue;
-                    }
-                    if (kinds[app.page] == .form) if (app.preset.fieldset.hit(app.specimen(), x, y)) |i| {
-                        const r = app.preset.fieldset.editRect(app.specimen(), i);
-                        if (r.contains(x, y)) app.preset.fieldset.fields[i].editor.place(canvas, r, x);
-                    };
-                    if (kinds[app.page] == .fieldset) if (app.credits.hit(app.specimen(), x, y)) |i| {
-                        const r = app.credits.editRect(app.specimen(), i);
-                        if (r.contains(x, y)) app.credits.fields[i].editor.place(canvas, r, x);
-                    };
-                    if (app.textPage() and app.specimen().contains(x, y)) {
-                        if (kinds[app.page] == .input_group) {
-                            if (edit_bounds.contains(x, y)) app.filter.editor.place(canvas, edit_bounds, x);
-                        } else if (kinds[app.page] == .number_field) {
-                            const r = ui.NumberField.editRect(app.specimen());
-                            if (r.contains(x, y)) app.frames.editor.place(canvas, r, x);
-                        } else if (kinds[app.page] == .field) app.export_name.editor.place(canvas, app.specimen(), x) else if (kinds[app.page] == .otp_field) app.otp.place(app.specimen(), x) else if (kinds[app.page] == .textarea) app.notes.placeMultiline(canvas, app.specimen(), x, y) else app.field.place(canvas, app.specimen(), x);
                     }
                     if (app.opacity.dragging) app.opacity.drag(app.specimen(), x) else app.click(x, y);
                 }

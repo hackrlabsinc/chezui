@@ -125,6 +125,7 @@ typedef struct {
   ChezAccessible base;
   char *text;
   int caret;
+  int selection_start, selection_end;
   bool multiline;
 } ChezEntry;
 typedef ChezAccessibleClass ChezEntryClass;
@@ -155,7 +156,23 @@ static gunichar entry_char(AtkText *obj, gint offset) {
              : 0;
 }
 static gint caret_offset(AtkText *obj) { return ((ChezEntry *)obj)->caret; }
+static gint selection_count(AtkText *obj) {
+  ChezEntry *entry = (ChezEntry *)obj;
+  return entry->selection_start != entry->selection_end ? 1 : 0;
+}
+static gchar *selection_text(AtkText *obj, gint index, gint *start, gint *end) {
+  ChezEntry *entry = (ChezEntry *)obj;
+  if (index != 0 || entry->selection_start == entry->selection_end) {
+    *start = *end = entry->caret;
+    return NULL;
+  }
+  *start = entry->selection_start;
+  *end = entry->selection_end;
+  return entry_text(obj, *start, *end);
+}
 static void text_interface(AtkTextIface *iface) {
+  iface->get_n_selections = selection_count;
+  iface->get_selection = selection_text;
   iface->get_text = entry_text;
   iface->get_character_count = character_count;
   iface->get_character_at_offset = entry_char;
@@ -192,6 +209,14 @@ void chez_text(ChezAccessible *node, const char *value, int caret) {
     entry->caret = caret;
     g_signal_emit_by_name(node, "text-caret-moved", caret);
   }
+}
+void chez_text_selection(ChezAccessible *node, int start, int end) {
+  ChezEntry *entry = (ChezEntry *)node;
+  if (entry->selection_start == start && entry->selection_end == end)
+    return;
+  entry->selection_start = start;
+  entry->selection_end = end;
+  g_signal_emit_by_name(node, "text-selection-changed");
 }
 void chez_label_for(ChezAccessible *label, ChezAccessible *entry, bool link) {
   if (link) {

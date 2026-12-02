@@ -52,6 +52,7 @@ void chez_validation(ChezAccessible *node, bool required, bool invalid);
 void chez_field_description(ChezAccessible *entry, ChezAccessible *description,
                             const char *message, bool link);
 void chez_text(ChezAccessible *node, const char *text, int caret);
+void chez_text_selection(ChezAccessible *node, int start, int end);
 void chez_multiline_text(ChezAccessible *node, const char *text, int caret);
 void chez_label_for(ChezAccessible *label, ChezAccessible *entry, bool link);
 void chez_selected(ChezAccessible *node, bool selected);

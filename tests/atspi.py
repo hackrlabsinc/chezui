@@ -598,3 +598,60 @@ wait(lambda: find(palette, "Clear markers") and not find(palette, "Add marker"),
 subprocess.run(["xdotool", "key", "Return"], check=True)
 wait(lambda: not find(window, "Command palette") and state(trigger, spi.STATE_FOCUSED), "execute command and restore focus")
 print("Menu and Context menu execute the focused action; Sidebar collapses; Table exposes data cells; Scroll area reaches the last row; Command filters, executes and restores focus")
+
+
+def selection(text):
+    return tuple(text.getSelection(0)) if text.getNSelections() else None
+
+
+def keys(*names):
+    subprocess.run(["xdotool", "key", "--delay", "40", *names], check=True)
+
+
+field = specimen("Input", "Input", spi.ROLE_GROUPING)
+entry = list(field)[1]
+text = entry.queryText()
+subprocess.run(["xdotool", "mousemove", "--window", wid, "700", "254", "click", "1"], check=True)
+wait(lambda: state(entry, spi.STATE_FOCUSED), "click focuses entry")
+keys("ctrl+a")
+subprocess.run(["xdotool", "type", "Rough cut one"], check=True)
+wait(lambda: text.getText(0, -1) == "Rough cut one" and selection(text) is None, "typing replaces the selection")
+keys("ctrl+a")
+wait(lambda: selection(text) == (0, 13), "Ctrl+A selects all")
+keys("End", "shift+Left", "shift+Left")
+wait(lambda: selection(text) == (11, 13), "Shift+Left extends by character")
+keys("ctrl+shift+Left", "ctrl+shift+Left")
+wait(lambda: selection(text) == (6, 13), "Ctrl+Shift+Left extends by word")
+subprocess.run(["xdotool", "type", "take"], check=True)
+wait(lambda: text.getText(0, -1) == "Rough take", "typing replaces the word selection")
+keys("ctrl+BackSpace")
+wait(lambda: text.getText(0, -1) == "Rough ", "Ctrl+Backspace erases a word")
+keys("ctrl+a", "ctrl+x")
+wait(lambda: text.getText(0, -1) == "", "Ctrl+X cuts")
+keys("ctrl+v", "ctrl+v")
+wait(lambda: text.getText(0, -1) == "Rough Rough ", "Ctrl+V pastes")
+keys("ctrl+a")
+subprocess.run(["xdotool", "type", "Rough cut one"], check=True)
+subprocess.run(["xdotool", "mousemove", "--window", wid, "286", "254", "click", "--repeat", "2", "--delay", "80", "1"], check=True)
+wait(lambda: selection(text) == (0, 5), "double-click selects a word")
+subprocess.run(["xdotool", "click", "--repeat", "3", "--delay", "80", "1"], check=True)
+wait(lambda: selection(text) == (0, 13), "triple-click selects the line")
+subprocess.run(["xdotool", "sleep", "0.6", "mousemove", "--window", wid, "262", "254", "mousedown", "1",
+                "mousemove", "--window", wid, "280", "254", "mousemove", "--window", wid, "300", "254", "mouseup", "1"], check=True)
+wait(lambda: selection(text) and selection(text)[0] == 0 and 0 < selection(text)[1] < 6, "dragging selects")
+subprocess.run(["xdotool", "keydown", "shift", "mousemove", "--window", wid, "900", "254", "click", "1", "keyup", "shift"], check=True)
+wait(lambda: selection(text) == (0, 13), "Shift+click extends the selection")
+keys("Left")
+wait(lambda: selection(text) is None and text.caretOffset == 0, "Left collapses to the selection start")
+
+notes = specimen("Textarea", "Textarea", spi.ROLE_GROUPING)
+entry = list(notes)[1]
+text = entry.queryText()
+first = text.getText(0, -1).split("\n")[0]
+subprocess.run(["xdotool", "sleep", "0.6", "mousemove", "--window", wid, "300", "250", "click", "--repeat", "3", "--delay", "80", "1"], check=True)
+wait(lambda: selection(text) == (0, len(first)), "triple-click selects one line")
+keys("Home", "shift+Down")
+wait(lambda: selection(text) and selection(text)[0] == 0 and selection(text)[1] > len(first), "Shift+Down extends across lines")
+keys("ctrl+a")
+wait(lambda: selection(text) == (0, text.characterCount), "Ctrl+A selects all text")
+print("Text selection: Ctrl+A, Shift and Ctrl+Shift arrows, typing over selections, Ctrl+Backspace, cut and paste; double, triple and drag selection, Shift+click; textarea lines and Shift+Down")

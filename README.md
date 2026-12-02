@@ -30,6 +30,8 @@ From the repository root:
 
 Select a component in the sidebar to try it. Tab and Shift+Tab move focus between the catalog, the specimen, and the theme selector. Arrow keys change selections; Space or Enter activates the focused control.
 
+Text fields follow desktop conventions. Ctrl+A selects all. Shift with the arrows, Home, or End extends a selection, and adding Ctrl moves by word. Ctrl+Backspace and Ctrl+Delete erase a word. Ctrl+C, Ctrl+X, and Ctrl+V use the system clipboard. With the mouse, drag to select, double-click for a word, triple-click for a line, and Shift+click to extend. Typing replaces the selection. Assistive technology reads selections through the AT-SPI text interface.
+
 The explorer ships Inter under the SIL Open Font License. Set `CHEZUI_FONT=/path/to/font.ttf` to use another face, or `CHEZUI_REDUCED_MOTION=1` to skip transitions and freeze loading indicators. Library callers pass a `chezui.Theme` value to each control and own the text backend.
 
 Linux applications can import `chezui-atspi` alongside `chezui`. Register one `Tree` for the application, add controls with stable action IDs, and call `update` when their accessible names, focus or states change. `remove` invalidates a removed subtree. Dispatch accessibility requests on the UI thread. [`tests/atspi.py`](tests/atspi.py) exercises the running explorer as a separate client. Building the Linux adapter requires `pkg-config` and the GLib, ATK, and ATK bridge development files. A desktop accessibility bus is required for assistive technology to discover the app; `NO_AT_BRIDGE=1` disables the bridge.

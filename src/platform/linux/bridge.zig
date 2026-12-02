@@ -1,9 +1,20 @@
+const std = @import("std");
 const ui = @import("chezui");
 
 pub const Node = opaque {};
 pub const Role = enum(c_int) { application, window, group, button, toggle, radio, checkbox, slider, meter, tab_list, tab, tab_panel, label, entry, spin_button, form, select, list_box, option, combobox, dialog, alert_dialog, image, separator, notification, toolbar, link, tooltip, menu, menu_item, table, table_row, column_header, table_cell, scroll_area };
 pub extern fn chez_description(node: *Node, text: [*:0]const u8) void;
 pub extern fn chez_text(node: *Node, text: [*:0]const u8, caret: c_int) void;
+pub extern fn chez_text_selection(node: *Node, start: c_int, end: c_int) void;
+/// Publishes an editor's text, caret, and selection, in characters.
+pub fn editor(node: *Node, field: anytype, multiline: bool) void {
+    const text = field.value();
+    if (multiline) chez_multiline_text(node, text.ptr, @intCast(field.offset())) else chez_text(node, text.ptr, @intCast(field.offset()));
+    const range = field.selection() orelse [2]usize{ field.caret, field.caret };
+    const start = std.unicode.utf8CountCodepoints(text[0..range[0]]) catch 0;
+    const end = std.unicode.utf8CountCodepoints(text[0..range[1]]) catch 0;
+    chez_text_selection(node, @intCast(start), @intCast(end));
+}
 pub extern fn chez_multiline_text(node: *Node, text: [*:0]const u8, caret: c_int) void;
 pub extern fn chez_label_for(label: *Node, entry: *Node, link: bool) void;
 pub extern fn chez_tab_panel(tab: *Node, panel: *Node, link: bool) void;
