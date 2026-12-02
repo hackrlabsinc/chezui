@@ -23,8 +23,10 @@ pub const Empty = struct {
     title: [:0]const u8,
     description: [:0]const u8,
     pub fn draw(self: Empty, c: anytype, r: ui.Rect, t: ui.Theme) void {
-        c.center(.{ .x = r.x, .y = r.y, .w = r.w, .h = @divTrunc(r.h, 2) }, self.title, t.ink);
-        c.center(.{ .x = r.x, .y = r.y + @divTrunc(r.h, 2), .w = r.w, .h = @divTrunc(r.h, 2) }, self.description, t.muted);
+        // Title and description stay together as one group centered in the area.
+        const mid = r.y + @divTrunc(r.h, 2);
+        c.center(.{ .x = r.x, .y = mid - 24, .w = r.w, .h = 22 }, self.title, t.ink);
+        c.center(.{ .x = r.x, .y = mid + 2, .w = r.w, .h = 22 }, self.description, t.muted);
     }
 };
 pub const Group = struct {
