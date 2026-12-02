@@ -250,6 +250,11 @@ const CommandLayout = struct {
 
 const demo_today = ui.Date{ .year = 2026, .month = 11, .day = 26 };
 
+const PressTarget = struct {
+    zone: enum { none, catalog, appearance, label, specimen, popup, menu_item, month_button, day, dialog, dialog_control, backdrop },
+    index: u64 = 0,
+};
+
 const App = struct {
     page: usize = 1,
     width: i32 = 960,
@@ -351,6 +356,8 @@ const App = struct {
     mods: u16 = 0,
     /// A pointer press in a text field that dragging extends into a selection.
     text_drag: bool = false,
+    /// Where the current left-button press began, or null when no press is in progress.
+    press_target: ?PressTarget = null,
 
     const panel_titles = [_][:0]const u8{ "Frame size", "Sample rate", "Source file" };
     const panel_values = [_][:0]const u8{ "3840 × 2160", "48,000 Hz", "interview-01.mov" };
@@ -1035,6 +1042,62 @@ const App = struct {
         }
     }
 
+    /// What a pointer press at (x, y) would act on. A click only activates when the
+    /// press and the release land on the same target, as in native toolkits.
+    fn pressTarget(a: *App, x: i32, y: i32) PressTarget {
+        if (a.menuPage() and a.actions_menu.anchor != null) {
+            for (a.actions_menu.labels, 0..) |_, i| if (a.actions_menu.row(a.viewport(), i).contains(x, y)) return .{ .zone = .menu_item, .index = i };
+        }
+        if (a.datePage() and (kinds[a.page] == .calendar or a.date_picker.opened)) {
+            for ([_]bool{ false, true }, 0..) |next, i| if (ui.Calendar.monthButton(a.dateBounds(), next).contains(x, y)) return .{ .zone = .month_button, .index = i };
+            if (a.dateGrid().hit(a.dateBounds(), x, y)) |date| return .{ .zone = .day, .index = @intCast(date.order()) };
+        }
+        if (a.currentDialog().opened) {
+            for (0..if (kinds[a.page] == .command) a.commands.query.control.count + 1 else @as(usize, 2)) |i| if (a.dialogControl(i).contains(x, y)) return .{ .zone = .dialog_control, .index = i };
+            return .{ .zone = if (a.modalBounds().contains(x, y)) .dialog else .backdrop };
+        }
+        if (a.suggestionPage() and a.suggestions().picker.opened) {
+            const p = a.suggestions().popup(a.specimen(), a.height - 8);
+            if (p.contains(x, y)) return .{ .zone = .popup, .index = a.suggestions().view().hit(p, x, y) orelse 99 };
+        }
+        if (kinds[a.page] == .select and a.preview_scale.opened) {
+            const p = a.preview_scale.popup(a.specimen(), a.height - 8);
+            if (p.contains(x, y)) return .{ .zone = .popup, .index = a.preview_scale.hit(p, x, y) orelse 99 };
+        }
+        if (kinds[a.page] == .popover and a.floating.opened and a.floatBounds().contains(x, y)) return .{ .zone = .popup };
+        if (a.textPage() and a.labelRect().contains(x, y)) return .{ .zone = .label };
+        for (0..kinds.len) |i| if (a.row(i).contains(x, y)) return .{ .zone = .catalog, .index = i };
+        if (a.themeRect().contains(x, y)) return .{ .zone = .appearance, .index = a.appearance.hit(a.themeRect(), x, y) orelse 0 };
+        const r = a.specimen();
+        const part: ?usize = switch (kinds[a.page]) {
+            .form => if (a.preset.buttonRect(r).contains(x, y)) 100 else a.preset.fieldset.hit(r, x, y),
+            .fieldset => a.credits.hit(r, x, y),
+            .segmented_control => a.views.hit(r, x, y),
+            .toggle_group => a.alignment.hit(r, x, y),
+            .tabs => a.tabs.hit(r, x, y),
+            .radio_group => a.quality.hit(r, x, y),
+            .checkbox_group => a.overlays.hit(r, x, y),
+            .accordion, .collapsible => a.hitDisclosure(x, y),
+            .toolbar => a.tools.hit(r, x, y),
+            .breadcrumb => for (0..a.trail.current) |i| {
+                if (a.trail.cell(r, i).contains(x, y)) break i;
+            } else null,
+            .pagination => for (0..3) |i| {
+                if ((ui.Group{}).item(r, i, 3).?.contains(x, y)) break i;
+            } else null,
+            .sidebar => for (0..a.sidebar.count()) |i| {
+                if (a.sidebar.row(r, i).contains(x, y)) break i;
+            } else null,
+            .input_group => if (a.filter.actionRect(r).contains(x, y)) 1 else if (r.contains(x, y)) 0 else null,
+            .number_field => for ([_]bool{ false, true }, 0..) |up, i| {
+                if (ui.NumberField.stepRect(r, up).contains(x, y)) break i + 1;
+            } else if (r.contains(x, y)) 0 else null,
+            else => if (r.contains(x, y)) 0 else null,
+        };
+        if (part) |i| return .{ .zone = .specimen, .index = i };
+        return .{ .zone = .none };
+    }
+
     fn click(a: *App, x: i32, y: i32) void {
         if (a.menuPage() and a.actions_menu.anchor != null) {
             for (a.actions_menu.labels, 0..) |_, i| if (a.actions_menu.row(a.viewport(), i).contains(x, y)) {
@@ -1626,6 +1689,7 @@ const App = struct {
             .form => if (a.preset.fieldset.hit(a.specimen(), x, y)) |i| {
                 const r = a.preset.fieldset.editRect(a.specimen(), i);
                 if (!r.contains(x, y)) return false;
+                a.preset.fieldset.current = i;
                 a.preset.fieldset.fields[i].editor.place(c, r, x, extend);
                 Hit.apply(&a.preset.fieldset.fields[i].editor, clicks);
                 return true;
@@ -1633,6 +1697,8 @@ const App = struct {
             .fieldset => if (a.credits.hit(a.specimen(), x, y)) |i| {
                 const r = a.credits.editRect(a.specimen(), i);
                 if (!r.contains(x, y)) return false;
+                if (a.focus == .specimen and a.credits.current != i) _ = a.credits.fields[a.credits.current].validate();
+                a.credits.current = i;
                 a.credits.fields[i].editor.place(c, r, x, extend);
                 Hit.apply(&a.credits.fields[i].editor, clicks);
                 return true;
@@ -1789,6 +1855,7 @@ const ExplorerAccess = struct {
             .slider => app.opacity.node(focused),
             .tabs => .{ .name = app.tabs.name, .role = .tab_list, .disabled = false, .focused = false },
             .meter => app.storage.node(),
+            .segmented_control => .{ .name = "View", .role = .group, .disabled = false, .focused = false },
             .switch_control => control("Show guides", focused, app.toggle.checked),
             .checkbox => control("Snap to grid", focused, app.checkbox.checked),
             else => .{ .name = kinds[app.page].title(), .role = .group, .disabled = false, .focused = false },
@@ -1884,6 +1951,10 @@ const ExplorerAccess = struct {
         if (kinds[app.page] == .empty) access.chez_description(a.specimen.?, "Press M during playback to add a marker.");
         if (kinds[app.page] == .card) access.chez_description(a.specimen.?, "Camera 02  /  24 fps");
         if (kinds[app.page] == .alert) access.chez_description(a.specimen.?, app.alert.description.ptr);
+        if (kinds[app.page] == .button) {
+            var count: [24]u8 = undefined;
+            access.chez_description(a.specimen.?, (std.fmt.bufPrintSentinel(&count, "{d} markers", .{app.markers}, 0) catch unreachable).ptr);
+        }
         if (kinds[app.page] == .alert_dialog) access.chez_description(a.specimen.?, app.markerStatus().ptr);
         if (covered) {
             const fresh = a.modal == null;
@@ -2018,6 +2089,7 @@ const ExplorerAccess = struct {
             .breadcrumb => app.trail.current + 1,
             .pagination => 3,
             .toggle_group => app.alignment.items.len,
+            .segmented_control => app.views.labels.len,
             .radio_group => app.quality.options.len,
             .checkbox_group => app.overlays.options.len,
             .accordion, .collapsible => app.sections().len,
@@ -2041,6 +2113,7 @@ const ExplorerAccess = struct {
                 .breadcrumb => ui.AccessibleNode{ .name = app.trail.path[i], .role = if (i == app.trail.current) .label else .link, .disabled = false, .focused = focused and i < app.trail.current and app.trail.focus == i },
                 .pagination => ui.AccessibleNode{ .name = App.page_labels[i], .role = .toggle_button, .disabled = false, .focused = focused and app.page_focus == i, .pressed = i == app.paging.current },
                 .toggle_group => app.alignment.child(i, focused),
+                .segmented_control => app.views.child(i, focused),
                 .radio_group => app.quality.child(i, focused),
                 .checkbox_group => app.overlays.child(i, focused),
                 .accordion, .collapsible => app.sections()[i].node(focused and app.header_index == i and !app.in_body),
@@ -2135,6 +2208,9 @@ const ExplorerAccess = struct {
             app.focus = .specimen;
             app.key(s.SDLK_RETURN, false);
             app.keyUp(s.SDLK_RETURN);
+        } else if (kinds[app.page] == .segmented_control and id > control_id and id <= control_id + app.views.labels.len) {
+            app.focus = .specimen;
+            app.views.selected = id - control_id - 1;
         } else if (kinds[app.page] == .toggle_group and id > control_id and id <= control_id + app.alignment.items.len) {
             app.focus = .specimen;
             app.alignment.activate(id - control_id - 1);
@@ -2641,71 +2717,82 @@ pub fn main(init: std.process.Init) !void {
                 app.opacity.dragging = false;
                 _ = s.SDL_CaptureMouse(false);
             },
-            s.SDL_EVENT_MOUSE_BUTTON_DOWN => if (event.button.button == s.SDL_BUTTON_LEFT and (!app.currentDialog().opened or kinds[app.page] == .command) and blk: {
-                var press = event;
-                if (!s.SDL_ConvertEventToRenderCoordinates(renderer, &press)) break :blk false;
-                const extend = s.SDL_GetModState() & s.SDL_KMOD_SHIFT != 0;
-                break :blk app.placeText(canvas, @intFromFloat(@floor(press.button.x)), @intFromFloat(@floor(press.button.y)), extend, press.button.clicks);
-            }) {
-                // Single presses start a drag selection; double and triple clicks keep their word or line.
-                if (event.button.clicks == 1) {
-                    app.text_drag = true;
-                    _ = s.SDL_CaptureMouse(true);
+            s.SDL_EVENT_MOUSE_BUTTON_DOWN => {
+                if (event.button.button == s.SDL_BUTTON_LEFT) {
+                    var press = event;
+                    app.press_target = if (s.SDL_ConvertEventToRenderCoordinates(renderer, &press)) app.pressTarget(@intFromFloat(@floor(press.button.x)), @intFromFloat(@floor(press.button.y))) else null;
                 }
-            } else if (event.button.button == s.SDL_BUTTON_RIGHT and kinds[app.page] == .context_menu and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
-                const x: i32 = @intFromFloat(event.button.x);
-                const y: i32 = @intFromFloat(event.button.y);
-                if (app.specimen().contains(x, y)) {
-                    app.focus = .specimen;
-                    ui.ContextMenu.open(&app.actions_menu, x, y);
-                }
-            } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .context_menu and app.actions_menu.anchor == null and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
-                const x: i32 = @intFromFloat(event.button.x);
-                const y: i32 = @intFromFloat(event.button.y);
-                if (app.specimen().contains(x, y)) app.context_hold = .{ .x = x, .y = y, .deadline = s.SDL_GetTicks() + 500 };
-            } else if (event.button.button == s.SDL_BUTTON_LEFT and app.currentDialog().opened and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
-                const press_x: i32 = @intFromFloat(event.button.x);
-                const press_y: i32 = @intFromFloat(event.button.y);
-                const on_control = for (0..2) |i| {
-                    if (app.dialogControl(i).contains(press_x, press_y)) break true;
-                } else false;
-                if (kinds[app.page] == .drawer and app.modalBounds().contains(press_x, press_y) and !on_control) {
-                    app.drawer.begin(@intFromFloat(event.button.y));
-                    _ = s.SDL_CaptureMouse(true);
-                }
-                app.pressed_modal = for (0..if (kinds[app.page] == .command) app.commands.query.control.count + 1 else @as(usize, 2)) |i| {
-                    if (app.dialogControl(i).contains(@intFromFloat(event.button.x), @intFromFloat(event.button.y))) break i;
-                } else null;
-            } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .button) {
-                if (s.SDL_ConvertEventToRenderCoordinates(renderer, &event) and app.specimen().contains(@intFromFloat(@floor(event.button.x)), @intFromFloat(@floor(event.button.y)))) {
-                    app.button.begin();
-                    app.focus = .specimen;
-                }
-            } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .form and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
-                if (app.preset.buttonRect(app.specimen()).contains(@intFromFloat(event.button.x), @intFromFloat(event.button.y))) {
-                    app.preset.button.begin();
-                    app.preset.button_focus = true;
-                    app.focus = .specimen;
+                if (event.button.button == s.SDL_BUTTON_LEFT and (!app.currentDialog().opened or kinds[app.page] == .command) and blk: {
+                    var press = event;
+                    if (!s.SDL_ConvertEventToRenderCoordinates(renderer, &press)) break :blk false;
+                    const extend = s.SDL_GetModState() & s.SDL_KMOD_SHIFT != 0;
+                    break :blk app.placeText(canvas, @intFromFloat(@floor(press.button.x)), @intFromFloat(@floor(press.button.y)), extend, press.button.clicks);
+                }) {
+                    // Fields take focus on press, so a selection dragged outside still lands in a focused field.
+                    if (kinds[app.page] != .command) app.focus = .specimen;
                     app.keyboard_focus = false;
-                }
-            } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .input_group and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
-                if (app.filter.actionRect(app.specimen()).contains(@intFromFloat(event.button.x), @intFromFloat(event.button.y))) {
-                    app.filter.action.begin();
-                    app.focus = .specimen;
-                    app.filter.focus = .action;
-                    app.keyboard_focus = false;
-                }
-            } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .scroll_area and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
-                if (app.scroll.begin(app.specimen(), @intFromFloat(event.button.x), @intFromFloat(event.button.y))) {
-                    app.focus = .specimen;
-                    _ = s.SDL_CaptureMouse(true);
-                }
-            } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .switch_control and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
-                if (app.specimen().contains(@intFromFloat(event.button.x), @intFromFloat(event.button.y))) app.toggle.press(true);
-            } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .slider and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
-                if (app.opacity.begin(app.specimen(), @intFromFloat(event.button.x), @intFromFloat(event.button.y))) {
-                    app.focus = .specimen;
-                    _ = s.SDL_CaptureMouse(true);
+                    if (kinds[app.page] == .input_group) app.filter.focus = .entry;
+                    if (kinds[app.page] == .form) app.preset.button_focus = false;
+                    // Single presses start a drag selection; double and triple clicks keep their word or line.
+                    if (event.button.clicks == 1) {
+                        app.text_drag = true;
+                        _ = s.SDL_CaptureMouse(true);
+                    }
+                } else if (event.button.button == s.SDL_BUTTON_RIGHT and kinds[app.page] == .context_menu and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
+                    const x: i32 = @intFromFloat(event.button.x);
+                    const y: i32 = @intFromFloat(event.button.y);
+                    if (app.specimen().contains(x, y)) {
+                        app.focus = .specimen;
+                        ui.ContextMenu.open(&app.actions_menu, x, y);
+                    }
+                } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .context_menu and app.actions_menu.anchor == null and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
+                    const x: i32 = @intFromFloat(event.button.x);
+                    const y: i32 = @intFromFloat(event.button.y);
+                    if (app.specimen().contains(x, y)) app.context_hold = .{ .x = x, .y = y, .deadline = s.SDL_GetTicks() + 500 };
+                } else if (event.button.button == s.SDL_BUTTON_LEFT and app.currentDialog().opened and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
+                    const press_x: i32 = @intFromFloat(event.button.x);
+                    const press_y: i32 = @intFromFloat(event.button.y);
+                    const on_control = for (0..2) |i| {
+                        if (app.dialogControl(i).contains(press_x, press_y)) break true;
+                    } else false;
+                    if (kinds[app.page] == .drawer and app.modalBounds().contains(press_x, press_y) and !on_control) {
+                        app.drawer.begin(@intFromFloat(event.button.y));
+                        _ = s.SDL_CaptureMouse(true);
+                    }
+                    app.pressed_modal = for (0..if (kinds[app.page] == .command) app.commands.query.control.count + 1 else @as(usize, 2)) |i| {
+                        if (app.dialogControl(i).contains(@intFromFloat(event.button.x), @intFromFloat(event.button.y))) break i;
+                    } else null;
+                } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .button) {
+                    if (s.SDL_ConvertEventToRenderCoordinates(renderer, &event) and app.specimen().contains(@intFromFloat(@floor(event.button.x)), @intFromFloat(@floor(event.button.y)))) {
+                        app.button.begin();
+                        app.focus = .specimen;
+                    }
+                } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .form and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
+                    if (app.preset.buttonRect(app.specimen()).contains(@intFromFloat(event.button.x), @intFromFloat(event.button.y))) {
+                        app.preset.button.begin();
+                        app.preset.button_focus = true;
+                        app.focus = .specimen;
+                        app.keyboard_focus = false;
+                    }
+                } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .input_group and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
+                    if (app.filter.actionRect(app.specimen()).contains(@intFromFloat(event.button.x), @intFromFloat(event.button.y))) {
+                        app.filter.action.begin();
+                        app.focus = .specimen;
+                        app.filter.focus = .action;
+                        app.keyboard_focus = false;
+                    }
+                } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .scroll_area and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
+                    if (app.scroll.begin(app.specimen(), @intFromFloat(event.button.x), @intFromFloat(event.button.y))) {
+                        app.focus = .specimen;
+                        _ = s.SDL_CaptureMouse(true);
+                    }
+                } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .switch_control and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
+                    if (app.specimen().contains(@intFromFloat(event.button.x), @intFromFloat(event.button.y))) app.toggle.press(true);
+                } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .slider and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
+                    if (app.opacity.begin(app.specimen(), @intFromFloat(event.button.x), @intFromFloat(event.button.y))) {
+                        app.focus = .specimen;
+                        _ = s.SDL_CaptureMouse(true);
+                    }
                 }
             },
             s.SDL_EVENT_MOUSE_BUTTON_UP => if (event.button.button == s.SDL_BUTTON_LEFT) {
@@ -2734,7 +2821,16 @@ pub fn main(init: std.process.Init) !void {
                         _ = s.SDL_CaptureMouse(false);
                         continue;
                     }
-                    if (app.opacity.dragging) app.opacity.drag(app.specimen(), x) else app.click(x, y);
+                    const target = app.pressTarget(x, y);
+                    const same = if (app.press_target) |pressed| std.meta.eql(pressed, target) else false;
+                    app.press_target = null;
+                    if (app.opacity.dragging) app.opacity.drag(app.specimen(), x) else if (same) app.click(x, y) else {
+                        // A press that ends elsewhere activates nothing; only release held controls.
+                        app.button.down = false;
+                        app.preset.button.down = false;
+                        app.filter.action.down = false;
+                        app.pressed_modal = null;
+                    }
                 }
                 if (app.opacity.dragging) {
                     app.opacity.dragging = false;

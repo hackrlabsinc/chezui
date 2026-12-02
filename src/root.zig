@@ -207,6 +207,16 @@ pub const SegmentedControl = struct {
         return .{ .x = r.x + left, .y = r.y, .w = right - left, .h = r.h };
     }
 
+    /// Segments are a radio group: the selected segment is checked, and arrow keys move it.
+    pub fn child(self: SegmentedControl, i: usize, focused: bool) AccessibleNode {
+        return .{ .name = self.labels[i], .role = .radio, .pressed = i == self.selected, .disabled = false, .focused = focused and i == self.selected };
+    }
+
+    pub fn hit(self: SegmentedControl, r: Rect, x: i32, y: i32) ?usize {
+        for (self.labels, 0..) |_, i| if (self.segment(r, i).contains(x, y)) return i;
+        return null;
+    }
+
     pub fn click(self: *SegmentedControl, r: Rect, x: i32, y: i32) void {
         for (self.labels, 0..) |_, i| {
             if (self.segment(r, i).contains(x, y)) self.selected = i;

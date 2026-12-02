@@ -749,3 +749,51 @@ wait(lambda: text.getText(0, -1) == before + "\n", "undo typing")
 keys("ctrl+z")
 wait(lambda: text.getText(0, -1) == before, "undo the line break")
 print("Undo: Ctrl+Z undoes word by word; Ctrl+Shift+Z and Ctrl+Y redo; deleting a selection restores it; textarea undoes typing and line breaks")
+
+
+def drag(start, end):
+    subprocess.run(["xdotool", "mousemove", "--window", wid, *map(str, start), "mousedown", "1",
+                    "mousemove", "--window", wid, str((start[0] + end[0]) // 2), str((start[1] + end[1]) // 2),
+                    "mousemove", "--window", wid, *map(str, end), "mouseup", "1", "sleep", "0.3"], check=True)
+    wait(lambda: True, "flush pointer events")
+
+
+# Specimens are right-aligned at x 824 and centered on y 224 in the 960 × 640 window.
+outside = (500, 450)
+checks = []
+for page, name, role, center, value in [
+    ("Switch", "Show guides", spi.ROLE_TOGGLE_BUTTON, (801, 224), lambda n: state(n, spi.STATE_CHECKED)),
+    ("Checkbox", "Snap to grid", spi.ROLE_TOGGLE_BUTTON, (812, 224), lambda n: state(n, spi.STATE_CHECKED)),
+    ("Toggle", "Bold", spi.ROLE_TOGGLE_BUTTON, (765, 224), lambda n: state(n, spi.STATE_CHECKED)),
+]:
+    node = specimen(page, name, role)
+    before = value(node)
+    drag(outside, center)
+    assert value(node) == before, f"{page}: releasing over it after pressing elsewhere toggled it"
+    drag(center, outside)
+    assert value(node) == before, f"{page}: pressing it and releasing elsewhere toggled it"
+    subprocess.run(["xdotool", "mousemove", "--window", wid, *map(str, center), "click", "1"], check=True)
+    wait(lambda: value(node) != before, f"{page}: a click still toggles it")
+    checks.append(page)
+
+button = specimen("Button", "Add marker", spi.ROLE_PUSH_BUTTON)
+before = button.description
+drag(outside, (765, 224))
+drag((765, 224), outside)
+assert button.description == before, f"Button activated by a press that ended elsewhere: {before} → {button.description}"
+subprocess.run(["xdotool", "mousemove", "--window", wid, "765", "224", "click", "1"], check=True)
+wait(lambda: button.description != before, "a click still activates the button")
+checks.append("Button")
+
+view = specimen("Segmented control", "View", spi.ROLE_GROUPING)
+segment = lambda name: find(view, name)
+assert [c.getRole() for c in view] == [spi.ROLE_RADIO_BUTTON] * 3 and state(segment("Board"), spi.STATE_CHECKED)
+drag(outside, (784, 224))
+drag((624, 224), (784, 224))
+assert state(segment("Board"), spi.STATE_CHECKED), "segment changed by a press that ended on another segment"
+subprocess.run(["xdotool", "mousemove", "--window", wid, "784", "224", "click", "1"], check=True)
+wait(lambda: state(segment("Timeline"), spi.STATE_CHECKED) and not state(segment("Board"), spi.STATE_CHECKED), "clicking a segment selects it")
+activate(segment("List"))
+wait(lambda: state(segment("List"), spi.STATE_CHECKED), "AT-SPI selects a segment")
+checks.append("Segmented control")
+print(f"Press and release: {', '.join(checks)} activate only when pressed and released on the same target; segmented control exposes three radio buttons")

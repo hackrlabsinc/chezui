@@ -112,6 +112,10 @@ pub const ToggleGroup = struct {
         const right = @divTrunc(r.w * @as(i32, @intCast(index + 1)), n);
         return .{ .x = r.x + left + 3, .y = r.y, .w = right - left - 6, .h = r.h };
     }
+    pub fn hit(self: ToggleGroup, r: ui.Rect, x: i32, y: i32) ?usize {
+        for (0..self.items.len) |i| if (self.cell(r, i).contains(x, y)) return i;
+        return null;
+    }
     pub fn click(self: *ToggleGroup, r: ui.Rect, x: i32, y: i32) void {
         for (0..self.items.len) |i| if (self.cell(r, i).contains(x, y)) self.activate(i);
     }
