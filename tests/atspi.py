@@ -639,7 +639,11 @@ wait(lambda: selection(text) == (0, 13), "triple-click selects the line")
 subprocess.run(["xdotool", "sleep", "0.6", "mousemove", "--window", wid, "262", "254", "mousedown", "1",
                 "mousemove", "--window", wid, "280", "254", "mousemove", "--window", wid, "300", "254", "mouseup", "1"], check=True)
 wait(lambda: selection(text) and selection(text)[0] == 0 and 0 < selection(text)[1] < 6, "dragging selects")
-subprocess.run(["xdotool", "keydown", "shift", "mousemove", "--window", wid, "900", "254", "click", "1", "keyup", "shift"], check=True)
+dragged = selection(text)
+subprocess.run(["xdotool", "mousemove", "--window", wid, "500", "254", "sleep", "0.3", "mousemove", "--window", wid, "800", "254", "sleep", "0.3"], check=True)
+wait(lambda: True, "flush pointer motion")
+assert selection(text) == dragged, f"motion after release changed the selection: {selection(text)} != {dragged}"
+subprocess.run(["xdotool", "keydown", "shift", "mousemove", "--window", wid, "800", "254", "click", "1", "keyup", "shift"], check=True)
 wait(lambda: selection(text) == (0, 13), "Shift+click extends the selection")
 keys("Left")
 wait(lambda: selection(text) is None and text.caretOffset == 0, "Left collapses to the selection start")
@@ -655,3 +659,19 @@ wait(lambda: selection(text) and selection(text)[0] == 0 and selection(text)[1] 
 keys("ctrl+a")
 wait(lambda: selection(text) == (0, text.characterCount), "Ctrl+A selects all text")
 print("Text selection: Ctrl+A, Shift and Ctrl+Shift arrows, typing over selections, Ctrl+Backspace, cut and paste; double, triple and drag selection, Shift+click; textarea lines and Shift+Down")
+
+# Popup rows sit below the 42 px trigger at (600, 203): 6 px gap, 4 px inset, 36 px rows.
+for page, name, popup_name, query, hovered in [
+    ("Combobox", "Source clip", "Matching clips", "INTER", "Interview B"),
+    ("Autocomplete", "Marker label", "Suggested labels", "SCENE", "Scene end"),
+]:
+    box = specimen(page, name, spi.ROLE_COMBO_BOX)
+    subprocess.run(["xdotool", "mousemove", "--window", wid, "40", "600", "key", "Tab", "ctrl+a", "type", query], check=True)
+    popup = wait(lambda: find(box, popup_name) if find(box, popup_name) and find(find(box, popup_name), hovered) else None, page + " suggestions")
+    if page == "Autocomplete":
+        assert not any(state(option, spi.STATE_FOCUSED) for option in popup), "no highlight before hover or arrows"
+    subprocess.run(["xdotool", "mousemove", "--window", wid, "700", "305", "mousemove", "--window", wid, "700", "309"], check=True)
+    wait(lambda: state(find(find(box, popup_name), hovered), spi.STATE_FOCUSED), page + " hover highlights")
+    subprocess.run(["xdotool", "key", "Return"], check=True)
+    wait(lambda: box.queryText().getText(0, -1) == hovered and box.childCount == 0, page + " Enter accepts the hovered option")
+print("Combobox and Autocomplete: pointer hover highlights the option under it and Enter accepts it; Autocomplete shows no highlight before browsing")

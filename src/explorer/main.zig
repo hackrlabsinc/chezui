@@ -934,7 +934,10 @@ const App = struct {
         if (a.suggestionPage()) {
             var popup_canvas = c;
             popup_canvas.opacity = a.suggestions().picker.reveal.value;
-            a.suggestions().drawPopup(popup_canvas, a.suggestions().popup(a.specimen(), a.height - 8), theme);
+            // Free-text suggestions show a highlight only once hovered or browsed, since Enter keeps the typed text otherwise.
+            var shown = a.suggestions().*;
+            if (shown.free_text and !a.browsing_suggestions) shown.cursor = shown.results.len;
+            shown.drawPopup(popup_canvas, shown.popup(a.specimen(), a.height - 8), theme);
         }
         if (a.modalPage() and a.currentDialog().reveal.value > 0) {
             const modal = a.currentDialog().drawSurface(c, a.viewport(), a.modalBounds(), theme);
@@ -2463,6 +2466,12 @@ pub fn main(init: std.process.Init) !void {
                     dirty = dirty or i != app.preview_scale.active;
                     app.preview_scale.active = i;
                 };
+                // Hovering a suggestion highlights it as the arrow keys do, so Enter accepts it.
+                if (app.suggestionPage()) if (app.suggestions().view().hit(app.suggestions().popup(app.specimen(), app.height - 8), app.pointer_x, app.pointer_y)) |i| {
+                    dirty = dirty or i != app.suggestions().cursor or !app.browsing_suggestions;
+                    app.suggestions().cursor = i;
+                    app.browsing_suggestions = true;
+                };
                 if (kinds[app.page] == .slider) {
                     const old = app.opacity.range.value;
                     app.opacity.drag(app.specimen(), app.pointer_x);
@@ -2603,6 +2612,11 @@ pub fn main(init: std.process.Init) !void {
             },
             s.SDL_EVENT_MOUSE_BUTTON_UP => if (event.button.button == s.SDL_BUTTON_LEFT) {
                 app.toggle.press(false);
+                // Releasing the button ends a drag selection; later motion only hovers.
+                if (app.text_drag) {
+                    app.text_drag = false;
+                    _ = s.SDL_CaptureMouse(false);
+                }
                 app.context_hold = null;
                 if (app.held_open) {
                     app.held_open = false;
