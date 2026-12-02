@@ -97,7 +97,8 @@ pub const Sidebar = struct {
     pub fn draw(self: Sidebar, c: anytype, r: ui.Rect, t: ui.Theme, focused: bool) void {
         const rest: f32 = @floatFromInt(self.labels.len * 30);
         var panel = r;
-        panel.h = 38 + @as(i32, @intFromFloat(@round(rest * self.open.value)));
+        // Collapsed, the panel ends 4 px below the header row, so no track row shows beneath it.
+        panel.h = 36 + @as(i32, @intFromFloat(@round(rest * self.open.value)));
         c.rounded(panel, 8, t.raised);
         const clipped = c.clipTo(panel);
         defer clipped.unclip(c);

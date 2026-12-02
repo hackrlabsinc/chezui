@@ -2290,6 +2290,7 @@ pub fn main(init: std.process.Init) !void {
             app.focus = .specimen;
         }
         if (args.len >= 9 and kinds[app.page] == .form and std.mem.eql(u8, args[8], "invalid")) app.submitPreset();
+        if (args.len >= 9 and std.mem.eql(u8, args[8], "collapsed")) app.sidebar.expanded = false;
         if (args.len >= 9 and std.mem.eql(u8, args[8], "selected")) {
             app.focus = .specimen;
             app.field.edge(true, false, true);
