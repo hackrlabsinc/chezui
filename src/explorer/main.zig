@@ -1545,6 +1545,11 @@ const App = struct {
 
     /// Places the caret for a press in the current page's text field. Returns false when
     /// (x, y) is outside every field. `clicks` of 2 and 3 select a word and a line.
+    /// The bounds a text drag stays within: the command search field, or the specimen.
+    fn textBounds(a: *App) Rect {
+        return if (kinds[a.page] == .command and a.commands.dialog.opened) a.dialogControl(0) else a.specimen();
+    }
+
     fn placeText(a: *App, c: Canvas, x: i32, y: i32, extend: bool, clicks: u8) bool {
         const Hit = struct {
             fn apply(editor: anytype, n: u8) void {
@@ -1589,6 +1594,15 @@ const App = struct {
                 if (!a.specimen().contains(x, y)) return false;
                 a.notes.placeMultiline(c, a.specimen(), x, y, extend);
                 Hit.apply(&a.notes, clicks);
+                return true;
+            },
+            .command => {
+                if (!a.commands.dialog.opened) return false;
+                const r = a.textBounds();
+                if (!r.contains(x, y)) return false;
+                const editor = &a.commands.query.control.editor;
+                editor.place(c, r, x, extend);
+                Hit.apply(editor, clicks);
                 return true;
             },
             .field, .input, .label => {
@@ -2213,7 +2227,8 @@ pub fn main(init: std.process.Init) !void {
         const over_form = kinds[app.page] == .form and for (0..app.preset.fieldset.fields.len) |i| {
             if (app.preset.fieldset.editRect(app.specimen(), i).contains(app.pointer_x, app.pointer_y)) break true;
         } else false;
-        const cursor = if (over_credit or over_form or ((app.textPage() or app.suggestionPage()) and edit_bounds.contains(app.pointer_x, app.pointer_y))) ibeam else if (clickable or (app.textPage() and app.labelRect().contains(app.pointer_x, app.pointer_y))) hand else s.SDL_GetDefaultCursor();
+        const over_search = kinds[app.page] == .command and app.commands.dialog.opened and app.textBounds().contains(app.pointer_x, app.pointer_y);
+        const cursor = if (over_search or over_credit or over_form or ((app.textPage() or app.suggestionPage()) and edit_bounds.contains(app.pointer_x, app.pointer_y))) ibeam else if (clickable or (app.textPage() and app.labelRect().contains(app.pointer_x, app.pointer_y))) hand else s.SDL_GetDefaultCursor();
         if (cursor != null and cursor != last_cursor) {
             _ = s.SDL_SetCursor(cursor);
             last_cursor = cursor;
@@ -2451,7 +2466,7 @@ pub fn main(init: std.process.Init) !void {
                     dirty = true;
                 }
                 if (app.text_drag) {
-                    const field = app.specimen();
+                    const field = app.textBounds();
                     const x = std.math.clamp(app.pointer_x, field.x, field.x + field.w - 1);
                     // Above or below a single-line field selects to its start or end.
                     const y = std.math.clamp(app.pointer_y, field.y, field.y + field.h - 1);
@@ -2543,7 +2558,7 @@ pub fn main(init: std.process.Init) !void {
                 app.opacity.dragging = false;
                 _ = s.SDL_CaptureMouse(false);
             },
-            s.SDL_EVENT_MOUSE_BUTTON_DOWN => if (event.button.button == s.SDL_BUTTON_LEFT and !app.currentDialog().opened and blk: {
+            s.SDL_EVENT_MOUSE_BUTTON_DOWN => if (event.button.button == s.SDL_BUTTON_LEFT and (!app.currentDialog().opened or kinds[app.page] == .command) and blk: {
                 var press = event;
                 if (!s.SDL_ConvertEventToRenderCoordinates(renderer, &press)) break :blk false;
                 const extend = s.SDL_GetModState() & s.SDL_KMOD_SHIFT != 0;
