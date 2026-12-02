@@ -27,7 +27,7 @@ pub const Collapsible = struct {
         return .{ .name = self.label, .role = .button, .expanded = self.expanded, .disabled = self.disabled, .focused = focused and !self.disabled };
     }
     pub fn draw(self: Collapsible, c: anytype, r: ui.Rect, t: ui.Theme, focused: bool, hover: f32) void {
-        if (focused) c.rounded(r, 8, t.accent);
+        if (focused) c.rounded(r, 8, t.ring);
         const inset: i32 = if (focused) 2 else 0;
         c.rounded(.{ .x = r.x + inset, .y = r.y + inset, .w = r.w - 2 * inset, .h = r.h - 2 * inset }, 8 - inset, ui.blend(t.panel, t.raised, 0.28 + hover * 0.45));
         c.text(r.x + 14, r.y + 12, self.label, if (self.disabled) t.muted else t.ink);

@@ -25,9 +25,13 @@ pub const Theme = struct {
     shadow_opacity: f32 = 0.16,
     relief: bool = true,
     highlight: u24 = 0xffffff,
+    /// Keyboard focus indicators: visible, but quieter than the primary color.
+    ring: u24 = 0x737373,
 
-    pub const dark: Theme = .{ .background = 0x191a1c, .panel = 0x26272a, .raised = 0x404246, .ink = 0xf0f0ed, .accent = 0x0872bc };
-    pub const light: Theme = .{ .background = 0xedece8, .panel = 0xffffff, .raised = 0xdeddd7, .ink = 0x202022, .accent = 0x096fae, .muted = 0x595a5d, .shadow_opacity = 0.09, .error_ink = 0x9f342b };
+    /// Coss's neutral palette: the primary color is the foreground itself, and
+    /// color is reserved for meaning, such as destructive actions and errors.
+    pub const dark: Theme = .{ .background = 0x161616, .panel = 0x1f1f1f, .raised = 0x2e2e2e, .ink = 0xf2f2f2, .accent = 0xf2f2f2, .on_accent = 0x161616, .muted = 0x9a9a9a, .destructive = 0xe5484d };
+    pub const light: Theme = .{ .background = 0xf4f4f4, .panel = 0xffffff, .raised = 0xebebeb, .ink = 0x1a1a1a, .accent = 0x1a1a1a, .on_accent = 0xfafafa, .muted = 0x6b6b6b, .ring = 0xa1a1a1, .shadow_opacity = 0.09, .error_ink = 0xc62a2f, .destructive = 0xdc3035 };
 };
 
 /// A raised face lit from above. Flat themes retain identical layout and hit areas.
@@ -39,7 +43,24 @@ pub fn raisedFace(c: anytype, r: Rect, radius: i32, face: u24, t: Theme, blur: f
     c.shadow(r, radius, blur, if (blur > 2) 3 else 1, t);
     c.rounded(r, radius, blend(face, t.shadow_color, 0.22));
     c.rounded(.{ .x = r.x, .y = r.y, .w = r.w, .h = r.h - 1 }, radius, blend(face, t.highlight, 0.18));
-    c.rounded(.{ .x = r.x + 1, .y = r.y + 1, .w = r.w - 2, .h = r.h - 3 }, @max(1, radius - 1), face);
+    c.gloss(.{ .x = r.x + 1, .y = r.y + 1, .w = r.w - 2, .h = r.h - 3 }, @max(1, radius - 1), face, 0.035, false);
+}
+
+/// The face of a physical knob or thumb: near-white in both themes.
+pub fn knobFace(t: Theme) u24 {
+    return blend(t.highlight, t.panel, 0.12);
+}
+
+/// A well pressed into the surface: shaded at the top, with a lit bottom lip.
+/// Flat themes retain identical layout and hit areas.
+pub fn recessed(c: anytype, r: Rect, radius: i32, face: u24, t: Theme) void {
+    if (!t.relief) {
+        c.rounded(r, radius, face);
+        return;
+    }
+    c.rounded(r, radius, blend(face, t.highlight, 0.05));
+    c.rounded(.{ .x = r.x, .y = r.y, .w = r.w, .h = r.h - 1 }, radius, blend(face, t.shadow_color, 0.16));
+    c.gloss(.{ .x = r.x + 1, .y = r.y + 1, .w = r.w - 2, .h = r.h - 2 }, @max(1, radius - 1), face, 0.05, true);
 }
 
 pub fn blend(base: u24, target: u24, amount: f32) u24 {
@@ -175,6 +196,9 @@ pub const Component = enum {
 pub const SegmentedControl = struct {
     labels: []const [:0]const u8,
     selected: usize = 0,
+    /// Indicator position in segments; slides like Coss's tab indicator.
+    indicator: Transition = .{},
+    primed: bool = false,
 
     fn segment(self: SegmentedControl, r: Rect, i: usize) Rect {
         const n: i32 = @intCast(self.labels.len);
@@ -195,14 +219,36 @@ pub const SegmentedControl = struct {
         self.selected = (self.selected + delta) % self.labels.len;
     }
 
-    pub fn draw(self: SegmentedControl, canvas: anytype, r: Rect, theme: Theme) void {
-        canvas.pill(r, theme.raised);
-        for (self.labels, 0..) |label, i| {
-            const cell = self.segment(r, i);
-            const active = self.selected == i;
-            if (active) canvas.pill(cell, theme.accent);
-            canvas.center(cell, label, if (active) theme.on_accent else theme.ink);
+    /// The first call places the indicator without animating.
+    pub fn advance(self: *SegmentedControl, dt: u64, reduced: bool) bool {
+        const target: f32 = @floatFromInt(self.selected);
+        if (!self.primed) {
+            self.primed = true;
+            self.indicator.set(target);
+            return false;
         }
+        return self.indicator.advance(target, dt, duration.tabs, reduced);
+    }
+
+    pub fn draw(self: SegmentedControl, canvas: anytype, r: Rect, theme: Theme) void {
+        if (self.labels.len == 0) return;
+        canvas.rounded(r, 9, blend(theme.panel, theme.raised, 0.7));
+        const position = if (self.primed) self.indicator.value else @as(f32, @floatFromInt(self.selected));
+        const lo: usize = @intFromFloat(@floor(position));
+        const hi = @min(lo + 1, self.labels.len - 1);
+        const f = position - @as(f32, @floatFromInt(lo));
+        const a = self.segment(r, lo);
+        const b = self.segment(r, hi);
+        const x = @as(f32, @floatFromInt(a.x)) + @as(f32, @floatFromInt(b.x - a.x)) * f;
+        const w = @as(f32, @floatFromInt(a.w)) + @as(f32, @floatFromInt(b.w - a.w)) * f;
+        const pill = Rect{ .x = @as(i32, @intFromFloat(@round(x))) + 3, .y = r.y + 3, .w = @as(i32, @intFromFloat(@round(w))) - 6, .h = r.h - 6 };
+        const chip = if (theme.panel > 0x808080) theme.panel else blend(theme.raised, theme.ink, 0.1);
+        for (self.labels, 0..) |label, i| canvas.center(self.segment(r, i), label, theme.muted);
+        raisedFace(canvas, pill, 7, chip, theme, 1.5);
+        // Labels switch color exactly where the sliding pill covers them.
+        const lit = canvas.clipTo(pill);
+        defer lit.unclip(canvas);
+        for (self.labels, 0..) |label, i| lit.center(self.segment(r, i), label, theme.ink);
     }
 };
 
@@ -240,14 +286,14 @@ pub const Switch = struct {
     }
 
     pub fn draw(self: Switch, canvas: anytype, r: Rect, theme: Theme) void {
-        canvas.pill(r, blend(theme.raised, theme.accent, self.track.value));
+        recessed(canvas, r, @divFloor(r.h, 2), blend(blend(theme.panel, theme.ink, 0.16), theme.accent, self.track.value), theme);
         const offset: i32 = @intFromFloat(@round(self.position.value * @as(f32, @floatFromInt(r.w - r.h))));
         const size = r.h - 6;
         const extra: i32 = @intFromFloat(@round(@as(f32, @floatFromInt(size)) * 0.1 * self.stretch.value));
         // Unchecked thumbs grow from their left edge, checked thumbs from their right.
         const grow_left: i32 = if (self.checked) extra else 0;
         const thumb = Rect{ .x = r.x + offset + 3 - grow_left, .y = r.y + 3, .w = size + extra, .h = size };
-        raisedFace(canvas, thumb, @divFloor(thumb.h, 2), blend(theme.ink, theme.on_accent, self.position.value), theme, 1.4);
+        raisedFace(canvas, thumb, @divFloor(thumb.h, 2), theme.on_accent, theme, 1.6);
     }
 };
 
@@ -343,9 +389,9 @@ pub const Badge = struct {
 pub const Progress = struct {
     fraction: f32,
     pub fn draw(self: Progress, canvas: anytype, r: Rect, theme: Theme) void {
-        canvas.pill(r, theme.raised);
-        const width: i32 = @intFromFloat(@as(f32, @floatFromInt(r.w)) * std.math.clamp(self.fraction, 0, 1));
-        if (width > 0) canvas.rounded(.{ .x = r.x, .y = r.y, .w = width, .h = r.h }, @divTrunc(@min(r.h, width), 2), theme.accent);
+        recessed(canvas, r, @divTrunc(r.h, 2), blend(theme.panel, theme.ink, 0.1), theme);
+        const width: i32 = @intFromFloat(@round(@as(f32, @floatFromInt(r.w)) * std.math.clamp(self.fraction, 0, 1)));
+        if (width > 1) canvas.gloss(.{ .x = r.x, .y = r.y, .w = width, .h = r.h }, @divTrunc(@min(r.h, width), 2), theme.accent, 0.05, false);
     }
 };
 

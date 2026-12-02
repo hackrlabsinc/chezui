@@ -45,7 +45,7 @@ pub const Button = struct {
 
 fn paint(c: anytype, r: ui.Rect, t: ui.Theme, label: [:0]const u8, disabled: bool, pressed: bool, focused: bool, primary: bool) void {
     if (focused and !disabled) {
-        c.rounded(.{ .x = r.x - 4, .y = r.y - 4, .w = r.w + 8, .h = r.h + 8 }, 12, t.ink);
+        c.rounded(.{ .x = r.x - 4, .y = r.y - 4, .w = r.w + 8, .h = r.h + 8 }, 12, t.ring);
         c.rounded(.{ .x = r.x - 2, .y = r.y - 2, .w = r.w + 4, .h = r.h + 4 }, 10, t.panel);
     }
     const accent = (primary != pressed) and !disabled;

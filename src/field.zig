@@ -33,7 +33,7 @@ pub fn Field(comptime capacity: usize) type {
         pub fn draw(self: *const Self, c: anytype, label_bounds: ui.Rect, input_bounds: ui.Rect, t: ui.Theme, focus: bool, keyboard: bool) void {
             self.label.draw(c, label_bounds, t);
             if (self.required) c.text(label_bounds.x + c.measure(self.label.text) + 10, label_bounds.y, "Required", t.muted);
-            if (focus and keyboard) c.rounded(.{ .x = input_bounds.x - 2, .y = input_bounds.y - 2, .w = input_bounds.w + 4, .h = input_bounds.h + 4 }, 10, t.accent);
+            if (focus and keyboard) c.rounded(.{ .x = input_bounds.x - 2, .y = input_bounds.y - 2, .w = input_bounds.w + 4, .h = input_bounds.h + 4 }, 10, t.ring);
             self.editor.draw(c, input_bounds, t, focus);
             c.text(input_bounds.x, input_bounds.y + input_bounds.h + 12, self.description(), if (self.problem() != null) t.error_ink else t.muted);
         }

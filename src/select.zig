@@ -67,7 +67,7 @@ pub const Select = struct {
         return null;
     }
     pub fn draw(self: Select, c: anytype, r: ui.Rect, t: ui.Theme, focus: bool, hover: f32) void {
-        if (focus and !self.opened) c.rounded(.{ .x = r.x - 2, .y = r.y - 2, .w = r.w + 4, .h = r.h + 4 }, 10, t.accent);
+        if (focus and !self.opened) c.rounded(.{ .x = r.x - 2, .y = r.y - 2, .w = r.w + 4, .h = r.h + 4 }, 10, t.ring);
         ui.raisedFace(c, r, 8, ui.blend(t.raised, t.ink, hover * 0.05), t, 1.5);
         c.text(r.x + 12, r.y + 10, self.options[self.selected].label, t.ink);
         drawChevron(c, r, t, self.opened);

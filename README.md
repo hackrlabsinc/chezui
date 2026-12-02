@@ -36,7 +36,9 @@ Linux applications can import `chezui-atspi` alongside `chezui`. Register one `T
 
 Capture the actual rendered frame with `nix run .#dev -- --capture preview.png 760 460` (append `light` for the light theme). `design/previews/` contains compact and portrait captures. The SDL GPU backend uses a signed-distance fragment shader for rounded edges. When the GPU backend is unavailable, the explorer uses SDL's default renderer. Rebuild the checked-in SPIR-V after shader edits with `glslc src/explorer/shaders/rounded.frag -o src/explorer/shaders/rounded.spv`.
 
-For example, `nix run .#dev -- --capture command.png 1600 1280 dark Command 2 open` captures the open command palette at 2×. Width and height are output pixels; the logical layout in this example is 800 × 640.
+For example, `nix run .#dev -- --capture command.png 1600 1280 dark Command 2 open` captures the open command palette at 2×. Width and height are output pixels; the logical layout in this example is 800 × 640. Captures settle every transition. Set `CHEZUI_CAPTURE_MS=96` to capture 96 ms into one instead; the state `next` steps the segmented control and slider after their first frame.
+
+Motion follows Coss: popups fade from 98% scale in 150 ms, dialogs and sheets take 200 ms, drawers 450 ms, and toasts 500 ms, each with Coss's easing curve. Menus, selects, and comboboxes open instantly, as in Coss.
 
 ## Develop
 

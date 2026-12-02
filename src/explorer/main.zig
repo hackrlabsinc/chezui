@@ -140,6 +140,13 @@ const Canvas = struct {
         }
     }
 
+    /// A rounded shape shaded top to bottom. Raised faces catch light at the top; sunken wells at the bottom.
+    pub fn gloss(c: Canvas, r: Rect, radius_px: i32, rgb: u24, amount: f32, sunken: bool) void {
+        const mode = (if (sunken) @as(f32, 3) else 2) + std.math.clamp(amount, 0, 0.999);
+        if (c.shader) |shader| if (shader.shape(c.renderer, c.rect(r), @as(f32, @floatFromInt(radius_px)) * c.scale, rgb, c.density, 0, c.opacity, 0, mode)) return;
+        c.rounded(r, radius_px, rgb);
+    }
+
     pub fn shadow(c: Canvas, r: Rect, radius: i32, blur: f32, offset: i32, t: ui.Theme) void {
         var bounds = c.rect(r);
         bounds.y += @as(f32, @floatFromInt(offset)) * c.scale;
@@ -645,8 +652,8 @@ const App = struct {
         return .{ .x = r.x, .y = r.y - 29, .w = r.w, .h = 24 };
     }
     fn halo(c: Canvas, r: Rect, radius: i32, t: ui.Theme, base: u24) void {
-        c.rounded(.{ .x = r.x - 5, .y = r.y - 5, .w = r.w + 10, .h = r.h + 10 }, radius + 5, ui.blend(base, t.accent, 0.24));
-        c.rounded(.{ .x = r.x - 3, .y = r.y - 3, .w = r.w + 6, .h = r.h + 6 }, radius + 3, ui.blend(t.accent, t.ink, 0.32));
+        c.rounded(.{ .x = r.x - 5, .y = r.y - 5, .w = r.w + 10, .h = r.h + 10 }, radius + 5, ui.blend(base, t.ring, 0.24));
+        c.rounded(.{ .x = r.x - 3, .y = r.y - 3, .w = r.w + 6, .h = r.h + 6 }, radius + 3, t.ring);
         c.rounded(.{ .x = r.x - 1, .y = r.y - 1, .w = r.w + 2, .h = r.h + 2 }, radius + 1, base);
     }
 
@@ -662,7 +669,7 @@ const App = struct {
         for (kinds, 0..) |kind, i| {
             const r = a.row(i);
             if (r.h == 0) continue;
-            if (a.focus == .catalog and i == a.page and a.keyboard_focus) c.pill(.{ .x = r.x - 6, .y = r.y + 8, .w = 3, .h = r.h - 16 }, ui.blend(theme.accent, theme.ink, 0.3));
+            if (a.focus == .catalog and i == a.page and a.keyboard_focus) c.pill(.{ .x = r.x - 6, .y = r.y + 8, .w = 3, .h = r.h - 16 }, theme.ring);
             if (i == a.page) c.rounded(r, 8, theme.raised) else if (r.contains(a.pointer_x, a.pointer_y)) c.rounded(r, 8, ui.blend(theme.panel, theme.raised, 0.5));
             c.text(r.x + 12, r.y + 8, kind.title(), theme.ink);
         }
@@ -759,7 +766,7 @@ const App = struct {
             .table => a.table.draw(c, a.specimen(), theme),
             .scroll_area => {
                 const r = a.specimen();
-                if (a.focus == .specimen and a.keyboard_focus) c.rounded(.{ .x = r.x - 2, .y = r.y - 2, .w = r.w + 4, .h = r.h + 4 }, 10, theme.accent);
+                if (a.focus == .specimen and a.keyboard_focus) c.rounded(.{ .x = r.x - 2, .y = r.y - 2, .w = r.w + 4, .h = r.h + 4 }, 10, theme.ring);
                 a.scroll.draw(c, r, theme);
             },
             .calendar => a.calendar.draw(c, a.specimen(), theme, a.focus == .specimen),
@@ -787,7 +794,7 @@ const App = struct {
             .select => a.preview_scale.draw(c, a.specimen(), theme, a.focus == .specimen and a.keyboard_focus, a.hover[0]),
             .autocomplete, .combobox => {
                 const r = a.specimen();
-                if (a.focus == .specimen and a.keyboard_focus) c.rounded(.{ .x = r.x - 2, .y = r.y - 2, .w = r.w + 4, .h = r.h + 4 }, 10, theme.accent);
+                if (a.focus == .specimen and a.keyboard_focus) c.rounded(.{ .x = r.x - 2, .y = r.y - 2, .w = r.w + 4, .h = r.h + 4 }, 10, theme.ring);
                 c.rounded(r, 8, theme.background);
                 var edit = r;
                 edit.w -= 30;
@@ -806,7 +813,7 @@ const App = struct {
                 a.fieldLabel().draw(c, a.labelRect(), theme);
                 if (kinds[a.page] != .otp_field and a.focus == .specimen and a.keyboard_focus) {
                     const r = a.specimen();
-                    c.rounded(.{ .x = r.x - 2, .y = r.y - 2, .w = r.w + 4, .h = r.h + 4 }, 10, theme.accent);
+                    c.rounded(.{ .x = r.x - 2, .y = r.y - 2, .w = r.w + 4, .h = r.h + 4 }, 10, theme.ring);
                 }
                 if (kinds[a.page] == .otp_field) a.otp.draw(c, a.specimen(), theme, a.focus == .specimen) else if (kinds[a.page] == .input_group) a.filter.draw(c, a.specimen(), theme, a.focus == .specimen, a.keyboard_focus, a.hover[0]) else if (kinds[a.page] == .number_field) a.frames.drawHovered(c, a.specimen(), theme, a.focus == .specimen, &a.hover) else if (kinds[a.page] == .textarea) a.notes.draw(c, a.specimen(), theme, a.focus == .specimen) else a.field.draw(c, a.specimen(), theme, a.focus == .specimen);
             },
@@ -833,7 +840,7 @@ const App = struct {
         }
         if (a.rangePage()) {
             var buffer: [32]u8 = undefined;
-            const value = if (kinds[a.page] == .slider) a.opacity.range.value else a.storage.range.value;
+            const value = if (kinds[a.page] == .slider) if (a.opacity.primed) @as(f64, a.opacity.shown.value) * 100 else a.opacity.range.value else a.storage.range.value;
             const label = std.fmt.bufPrintSentinel(&buffer, "{d:.0}%", .{value}, 0) catch unreachable;
             c.text(surface.x + surface.w - 58, 214, label, theme.ink);
             c.text(260, 283, "0%", theme.muted);
@@ -2064,6 +2071,7 @@ pub fn main(init: std.process.Init) !void {
     const capture_ms: ?u64 = if (s.SDL_getenv("CHEZUI_CAPTURE_MS")) |value| try std.fmt.parseInt(u64, std.mem.span(value), 10) else null;
     var virtual_now: u64 = 1000;
     var capture_ready = false;
+    var capture_stepped = false;
     if (capture) previous = virtual_now;
     while (true) {
         var pw: c_int = 0;
@@ -2136,6 +2144,12 @@ pub fn main(init: std.process.Init) !void {
             app.hint_dismissed = false;
             app.floating_page = app.page;
         }
+        // "next" steps a control after its first settled frame, to capture the transition between values.
+        if (capture and capture_ready and !capture_stepped and args.len >= 9 and std.mem.eql(u8, args[8], "next")) {
+            capture_stepped = true;
+            app.views.move(true);
+            app.opacity.set(app.opacity.range.value + 40);
+        }
         if (capture and !capture_ready and app.menuPage() and args.len >= 9 and std.mem.eql(u8, args[8], "open")) {
             app.focus = .specimen;
             app.actions_menu.open(app.specimen());
@@ -2193,9 +2207,15 @@ pub fn main(init: std.process.Init) !void {
             dirty = dirty or old != app.sidebar.open.value;
         }
         if (kinds[app.page] == .slider) {
-            const old = app.opacity.grip.value;
+            const old_grip = app.opacity.grip.value;
+            const old_shown = app.opacity.shown.value;
             animating = app.opacity.advance(now - previous, instant) or animating;
-            dirty = dirty or old != app.opacity.grip.value;
+            dirty = dirty or old_grip != app.opacity.grip.value or old_shown != app.opacity.shown.value;
+        }
+        for ([_]*ui.SegmentedControl{ &app.appearance, &app.views }) |control| {
+            const old = control.indicator.value;
+            animating = control.advance(now - previous, instant) or animating;
+            dirty = dirty or old != control.indicator.value;
         }
 
         if ((kinds[app.page] == .spinner or kinds[app.page] == .skeleton) and !app.reduced_motion and !(capture and capture_ms == null)) {

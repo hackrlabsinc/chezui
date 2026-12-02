@@ -27,7 +27,7 @@ void main() {
         if (travel > first) distance = min(distance,segmentDistance(p,b,mix(b,c,(travel-first)/second)));
         distance -= min(size.x,size.y)*.049;
     }
-    if (shape.radii.w >= 1.0) {
+    if (shape.radii.w >= 1.0 && shape.radii.w < 2.0) {
         // Ring segment with round caps covering 80% of a turn; fract(w) is the start rotation.
         const float tau = 6.28318530718;
         vec2 size = shape.bounds.zw;
@@ -50,5 +50,13 @@ void main() {
         float z = max(distance, 0.0) / shape.radii.y;
         coverage = exp(-0.5 * z * z);
     }
-    pixel = vec4(shape.color.rgb, coverage * shape.color.a);
+    vec3 rgb = shape.color.rgb;
+    if (shape.radii.w >= 2.0) {
+        // Lit from above: raised faces brighten at the top, sunken wells darken there.
+        float amount = fract(shape.radii.w);
+        float y = clamp((gl_FragCoord.y - shape.bounds.y) / max(shape.bounds.w, 1.0), 0.0, 1.0);
+        float lit = shape.radii.w >= 3.0 ? y : 1.0 - y;
+        rgb = mix(mix(rgb, vec3(0.0), amount * 0.55), mix(rgb, vec3(1.0), amount * 0.7), smoothstep(0.0, 1.0, lit));
+    }
+    pixel = vec4(rgb, coverage * shape.color.a);
 }
