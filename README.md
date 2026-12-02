@@ -30,7 +30,7 @@ From the repository root:
 
 Select a component in the sidebar to try it. Tab and Shift+Tab move focus between the catalog, the specimen, and the theme selector. Arrow keys change selections; Space or Enter activates the focused control.
 
-Text fields follow desktop conventions. Ctrl+A selects all. Shift with the arrows, Home, or End extends a selection, and adding Ctrl moves by word. Ctrl+Backspace and Ctrl+Delete erase a word. Ctrl+C, Ctrl+X, and Ctrl+V use the system clipboard. With the mouse, drag to select, double-click for a word, triple-click for a line, and Shift+click to extend. Typing replaces the selection. Assistive technology reads selections through the AT-SPI text interface.
+Text fields follow desktop conventions. Ctrl+A selects all. Shift with the arrows, Home, or End extends a selection, and adding Ctrl moves by word. Ctrl+Backspace and Ctrl+Delete erase a word. Ctrl+C, Ctrl+X, and Ctrl+V use the system clipboard. Ctrl+Z undoes one word or edit at a time; Ctrl+Shift+Z or Ctrl+Y redoes. With the mouse, drag to select, double-click for a word, triple-click for a line, and Shift+click to extend. Typing replaces the selection. Assistive technology reads selections through the AT-SPI text interface.
 
 The explorer ships Inter under the SIL Open Font License. Set `CHEZUI_FONT=/path/to/font.ttf` to use another face, or `CHEZUI_REDUCED_MOTION=1` to skip transitions and freeze loading indicators. Library callers pass a `chezui.Theme` value to each control and own the text backend.
 

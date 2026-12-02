@@ -34,10 +34,165 @@ fn TextField(comptime capacity: usize, comptime multiline: bool) type {
         preferred_x: ?i32 = null,
         /// Increments whenever the text changes, so owners can refresh derived state.
         revision: u32 = 0,
+        history: History = .{},
+
+        /// One reversible edit: at `at`, `removed` bytes became `inserted` bytes.
+        /// Both texts live in `pool`, removed first, starting at `offset`.
+        const Edit = struct {
+            at: u32,
+            removed: u32,
+            inserted: u32,
+            offset: u32,
+            caret_before: u32,
+            anchor_before: ?u32,
+            kind: Kind,
+        };
+        const Kind = enum { typing, deleting, other };
+        const max_edits = 64;
+        const pool_size = @max(64, 2 * capacity);
+        const History = struct {
+            edits: [max_edits]Edit = undefined,
+            /// Edits before `done` can be undone; those from `done` to `count` can be redone.
+            done: usize = 0,
+            count: usize = 0,
+            pool: [pool_size]u8 = undefined,
+            used: usize = 0,
+            /// Where the caret ended after the newest edit, so only uninterrupted runs merge.
+            caret_after: ?usize = null,
+        };
+
         pub fn init(initial: []const u8) !Self {
             var self = Self{};
             try self.insert(initial);
+            self.history = .{};
             return self;
+        }
+
+        /// Replaces bytes `start..end` with `bytes`, recording the change for undo.
+        fn splice(self: *Self, start: usize, end: usize, bytes: []const u8, kind: Kind) void {
+            self.record(start, end, bytes, kind);
+            self.replace(start, end, bytes);
+            self.caret = start + bytes.len;
+            self.anchor = null;
+            self.history.caret_after = self.caret;
+        }
+        fn replace(self: *Self, start: usize, end: usize, bytes: []const u8) void {
+            const tail = self.len - end + 1;
+            @memmove(self.storage[start + bytes.len ..][0..tail], self.storage[end..][0..tail]);
+            @memcpy(self.storage[start..][0..bytes.len], bytes);
+            self.len = self.len - (end - start) + bytes.len;
+            self.preferred_x = null;
+            self.revision +%= 1;
+        }
+        fn record(self: *Self, start: usize, end: usize, bytes: []const u8, kind: Kind) void {
+            const h = &self.history;
+            const removed = self.storage[start..end];
+            // A new edit discards anything that could have been redone.
+            if (h.done < h.count) {
+                h.count = h.done;
+                h.used = if (h.count == 0) 0 else h.edits[h.count - 1].offset + h.edits[h.count - 1].removed + h.edits[h.count - 1].inserted;
+            }
+            if (self.merge(start, end, bytes, kind)) return;
+            const need = removed.len + bytes.len;
+            if (need > pool_size) {
+                h.* = .{};
+                return;
+            }
+            while (h.count == max_edits or h.used + need > pool_size) self.dropOldest();
+            @memcpy(h.pool[h.used..][0..removed.len], removed);
+            @memcpy(h.pool[h.used + removed.len ..][0..bytes.len], bytes);
+            h.edits[h.count] = .{
+                .at = @intCast(start),
+                .removed = @intCast(removed.len),
+                .inserted = @intCast(bytes.len),
+                .offset = @intCast(h.used),
+                .caret_before = @intCast(self.caret),
+                .anchor_before = if (self.anchor) |a| @intCast(a) else null,
+                .kind = kind,
+            };
+            h.used += need;
+            h.count += 1;
+            h.done = h.count;
+        }
+        /// Extends the newest edit when typing or deleting continues from where it left off.
+        /// Typing starts a new step at each word, as desktop editors do.
+        fn merge(self: *Self, start: usize, end: usize, bytes: []const u8, kind: Kind) bool {
+            const h = &self.history;
+            if (h.count == 0 or kind == .other or self.anchor != null or h.caret_after != self.caret) return false;
+            const last = &h.edits[h.count - 1];
+            if (last.kind != kind) return false;
+            switch (kind) {
+                .typing => {
+                    if (start != end or start != last.at + last.inserted or h.used + bytes.len > pool_size) return false;
+                    const previous = h.pool[last.offset + last.removed + last.inserted - 1];
+                    const space = std.ascii.isWhitespace(bytes[0]);
+                    if (bytes[0] == '\n' or previous == '\n' or (space and !std.ascii.isWhitespace(previous))) return false;
+                    @memcpy(h.pool[h.used..][0..bytes.len], bytes);
+                    last.inserted += @intCast(bytes.len);
+                    h.used += bytes.len;
+                },
+                .deleting => {
+                    const gone = end - start;
+                    if (bytes.len != 0 or last.inserted != 0 or h.used + gone > pool_size) return false;
+                    const base = last.offset;
+                    if (end == last.at) {
+                        // Backspace: the removed text grows at the front.
+                        std.mem.copyBackwards(u8, h.pool[base + gone ..][0..last.removed], h.pool[base..][0..last.removed]);
+                        @memcpy(h.pool[base..][0..gone], self.storage[start..end]);
+                        last.at = @intCast(start);
+                    } else if (start == last.at) {
+                        @memcpy(h.pool[base + last.removed ..][0..gone], self.storage[start..end]);
+                    } else return false;
+                    last.removed += @intCast(gone);
+                    h.used += gone;
+                },
+                .other => unreachable,
+            }
+            return true;
+        }
+        fn dropOldest(self: *Self) void {
+            const h = &self.history;
+            const first = h.edits[0];
+            const size = first.removed + first.inserted;
+            std.mem.copyForwards(u8, h.pool[0 .. h.used - size], h.pool[size..h.used]);
+            h.used -= size;
+            for (1..h.count) |i| {
+                h.edits[i - 1] = h.edits[i];
+                h.edits[i - 1].offset -= size;
+            }
+            h.count -= 1;
+            h.done -|= 1;
+        }
+
+        pub fn canUndo(self: *const Self) bool {
+            return self.history.done > 0;
+        }
+        pub fn canRedo(self: *const Self) bool {
+            return self.history.done < self.history.count;
+        }
+        /// Reverts the newest edit and restores the caret and selection from before it.
+        pub fn undo(self: *Self) bool {
+            const h = &self.history;
+            if (h.done == 0) return false;
+            h.done -= 1;
+            const e = h.edits[h.done];
+            self.replace(e.at, e.at + e.inserted, h.pool[e.offset..][0..e.removed]);
+            self.caret = e.caret_before;
+            self.anchor = if (e.anchor_before) |a| a else null;
+            h.caret_after = null;
+            return true;
+        }
+        /// Reapplies an undone edit, leaving the caret after its inserted text.
+        pub fn redo(self: *Self) bool {
+            const h = &self.history;
+            if (h.done == h.count) return false;
+            const e = h.edits[h.done];
+            h.done += 1;
+            self.replace(e.at, e.at + e.removed, h.pool[e.offset + e.removed ..][0..e.inserted]);
+            self.caret = e.at + e.inserted;
+            self.anchor = null;
+            h.caret_after = null;
+            return true;
         }
         pub fn value(self: *const Self) [:0]const u8 {
             return self.storage[0..self.len :0];
@@ -58,12 +213,7 @@ fn TextField(comptime capacity: usize, comptime multiline: bool) type {
         /// Removes the selection. Returns false when nothing was selected.
         pub fn deleteSelection(self: *Self) bool {
             const r = self.selection() orelse return false;
-            @memmove(self.storage[r[0]..][0 .. self.len - r[1] + 1], self.storage[r[1] .. self.len + 1]);
-            self.len -= r[1] - r[0];
-            self.caret = r[0];
-            self.anchor = null;
-            self.preferred_x = null;
-            self.revision +%= 1;
+            self.splice(r[0], r[1], "", .other);
             return true;
         }
         /// Shift-style movement keeps the anchor; plain movement drops it.
@@ -76,16 +226,12 @@ fn TextField(comptime capacity: usize, comptime multiline: bool) type {
         pub fn insert(self: *Self, bytes: []const u8) !void {
             if (!std.unicode.utf8ValidateSlice(bytes)) return error.InvalidUtf8;
             for (bytes) |b| if ((b < 32 and !(multiline and b == '\n')) or b == 127) return error.ControlCharacter;
-            const replaced = if (self.selection()) |r| r[1] - r[0] else 0;
-            if (bytes.len > capacity - (self.len - replaced)) return error.Full;
-            _ = self.deleteSelection();
-            self.anchor = null;
-            self.revision +%= 1;
-            @memmove(self.storage[self.caret + bytes.len .. self.len + bytes.len + 1], self.storage[self.caret .. self.len + 1]);
-            @memcpy(self.storage[self.caret..][0..bytes.len], bytes);
-            self.caret += bytes.len;
-            self.len += bytes.len;
-            self.preferred_x = null;
+            const range = self.selection() orelse [2]usize{ self.caret, self.caret };
+            if (bytes.len > capacity - (self.len - (range[1] - range[0]))) return error.Full;
+            if (bytes.len == 0 and range[0] == range[1]) return;
+            // Single characters are typing; pastes and replacements are their own steps.
+            const typed = range[0] == range[1] and bytes.len <= 4 and (std.unicode.utf8ByteSequenceLength(bytes[0]) catch 0) == bytes.len;
+            self.splice(range[0], range[1], bytes, if (typed) .typing else .other);
         }
         fn next(self: *const Self, pos: usize) usize {
             if (pos == self.len) return pos;
@@ -159,21 +305,18 @@ fn TextField(comptime capacity: usize, comptime multiline: bool) type {
         /// Deletes back or forward to a word boundary, or the selection if there is one.
         pub fn eraseWord(self: *Self, backward: bool) void {
             if (self.deleteSelection()) return;
-            self.anchor = self.caret;
-            self.caret = self.wordEdge(self.caret, !backward);
-            _ = self.deleteSelection();
             self.anchor = null;
+            const boundary = self.wordEdge(self.caret, !backward);
+            if (boundary == self.caret) return;
+            self.splice(@min(boundary, self.caret), @max(boundary, self.caret), "", .other);
         }
         pub fn erase(self: *Self, backward: bool) void {
             if (self.deleteSelection()) return;
             self.anchor = null;
-            self.revision +%= 1;
-            self.preferred_x = null;
             const start = if (backward) self.prev(self.caret) else self.caret;
             const end = if (backward) self.caret else self.next(self.caret);
-            @memmove(self.storage[start..][0 .. self.len - end + 1], self.storage[end .. self.len + 1]);
-            self.len -= end - start;
-            self.caret = start;
+            if (start == end) return;
+            self.splice(start, end, "", .deleting);
         }
         const Line = struct { start: usize, end: usize, next_start: ?usize };
         fn line(self: *const Self, c: anytype, start: usize, width: i32) Line {
@@ -375,4 +518,51 @@ test "word erase, double-click words and triple-click lines" {
     full.selectAll();
     try full.insert("xy");
     try std.testing.expectEqualStrings("xy", full.value());
+}
+
+test "undo groups typing by word, redo reapplies, and new edits clear redo" {
+    var input = try Input(64).init("Cut");
+    try std.testing.expect(!input.canUndo());
+    for (" to the wide") |b| try input.insert(&.{b});
+    try std.testing.expect(input.undo());
+    try std.testing.expectEqualStrings("Cut to the", input.value());
+    try std.testing.expect(input.undo() and input.undo());
+    try std.testing.expectEqualStrings("Cut", input.value());
+    try std.testing.expect(!input.undo());
+    try std.testing.expect(input.redo());
+    try std.testing.expectEqualStrings("Cut to", input.value());
+    try std.testing.expect(input.caret == 6);
+    try input.insert("!");
+    try std.testing.expect(!input.canRedo());
+    var notes = try Textarea(32).init("Hold");
+    for ("\nMix") |b| try notes.insert(&.{b});
+    try std.testing.expect(notes.undo());
+    try std.testing.expectEqualStrings("Hold\n", notes.value());
+}
+
+test "undo restores deleted runs, selections and replaced text" {
+    var input = try Input(64).init("rough cut one");
+    input.edge(true, false, false);
+    for (0..4) |_| input.erase(true);
+    try std.testing.expectEqualStrings("rough cut", input.value());
+    try std.testing.expect(input.undo());
+    try std.testing.expectEqualStrings("rough cut one", input.value());
+    input.selectAll();
+    try input.insert("final");
+    try std.testing.expect(input.undo());
+    try std.testing.expectEqualStrings("rough cut one", input.value());
+    try std.testing.expectEqualStrings("rough cut one", input.selectedText());
+    try std.testing.expect(input.redo());
+    try std.testing.expectEqualStrings("final", input.value());
+}
+
+test "history drops the oldest steps when full" {
+    var input = try Input(8).init("");
+    for (0..100) |i| {
+        input.selectAll();
+        try input.insert(if (i % 2 == 0) "abcdefgh" else "ABCDEFGH");
+    }
+    var steps: usize = 0;
+    while (input.undo()) steps += 1;
+    try std.testing.expect(steps > 0 and steps < 100);
 }

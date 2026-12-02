@@ -1580,6 +1580,12 @@ const App = struct {
             s.SDLK_HOME, s.SDLK_END => editor.edge(code == s.SDLK_END, shift, ctrl),
             s.SDLK_BACKSPACE, s.SDLK_DELETE => if (ctrl) editor.eraseWord(code == s.SDLK_BACKSPACE) else editor.erase(code == s.SDLK_BACKSPACE),
             s.SDLK_A => if (ctrl) editor.selectAll() else return false,
+            s.SDLK_Z => if (ctrl) {
+                _ = if (shift) editor.redo() else editor.undo();
+            } else return false,
+            s.SDLK_Y => if (ctrl) {
+                _ = editor.redo();
+            } else return false,
             s.SDLK_C, s.SDLK_X => {
                 if (!ctrl) return false;
                 copyText(editor.selectedText());
