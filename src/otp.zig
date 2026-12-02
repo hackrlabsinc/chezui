@@ -27,7 +27,7 @@ pub fn OtpField(comptime digits: usize) type {
                 if (i < self.editor.len) {
                     const buffer = [2:0]u8{ self.editor.storage[i], 0 };
                     c.center(box, buffer[0..1 :0], t.ink);
-                } else if (active) c.center(box, "│", t.accent);
+                }
             }
         }
     };
