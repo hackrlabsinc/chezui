@@ -224,6 +224,26 @@ fn clipboardText(buffer: []u8, multiline: bool) []const u8 {
     return buffer[0..n];
 }
 
+/// Command palette layout, after Coss: a borderless search row, a padded result
+/// list, and a footer of keyboard hints, each separated by a full-width divider.
+const CommandLayout = struct {
+    const search_h = 48;
+    const list_pad = 6;
+    const row_h = 36;
+    const rows = 3;
+    const footer_h = 40;
+    const height = search_h + 1 + list_pad * 2 + rows * row_h + 1 + footer_h;
+
+    /// 0 is the search field; 1... are result rows.
+    fn control(r: Rect, i: usize) Rect {
+        if (i == 0) return .{ .x = r.x + 8, .y = r.y + 4, .w = r.w - 16, .h = search_h - 8 };
+        return .{ .x = r.x + list_pad + 2, .y = r.y + search_h + 1 + list_pad + @as(i32, @intCast(i - 1)) * row_h, .w = r.w - 2 * (list_pad + 2), .h = row_h };
+    }
+    fn divider(r: Rect, y: i32) Rect {
+        return .{ .x = r.x, .y = y, .w = r.w, .h = 1 };
+    }
+};
+
 const App = struct {
     page: usize = 1,
     width: i32 = 960,
@@ -456,7 +476,7 @@ const App = struct {
         return if (a.has_markers) "3 timeline markers" else "0 timeline markers";
     }
     fn modalBounds(a: *App) Rect {
-        if (kinds[a.page] == .command) return a.commands.dialog.bounds(a.viewport(), 360, 222);
+        if (kinds[a.page] == .command) return a.commands.dialog.bounds(a.viewport(), 440, CommandLayout.height);
         if (kinds[a.page] == .drawer) return a.drawer.bounds(a.viewport());
         if (kinds[a.page] == .sheet) return a.sheet.bounds(a.viewport());
         if (kinds[a.page] == .alert_dialog) return a.currentDialog().bounds(a.viewport(), 388, 160);
@@ -464,7 +484,7 @@ const App = struct {
     }
     fn dialogControl(a: *App, i: usize) Rect {
         const r = a.modalBounds();
-        if (kinds[a.page] == .command) return .{ .x = r.x + 16, .y = r.y + 48 + @as(i32, @intCast(i)) * 38, .w = r.w - 32, .h = 34 };
+        if (kinds[a.page] == .command) return CommandLayout.control(r, i);
         if (kinds[a.page] == .drawer) {
             const bottom = r.y + r.h - ui.Drawer.overhang;
             return if (i == 0) .{ .x = r.x + 22, .y = r.y + 54, .w = 168, .h = 36 } else .{ .x = r.x + r.w - 106, .y = bottom - 58, .w = 84, .h = 36 };
@@ -942,17 +962,7 @@ const App = struct {
         if (a.modalPage() and a.currentDialog().reveal.value > 0) {
             const modal = a.currentDialog().drawSurface(c, a.viewport(), a.modalBounds(), theme);
             if (kinds[a.page] == .command) {
-                const query = &a.commands.query.control;
-                query.editor.draw(modal, a.dialogControl(0), theme, true);
-                for (query.results[0..query.count], 0..) |option, i| {
-                    const box = a.dialogControl(i + 1);
-                    if (i == query.cursor) modal.rounded(box, 6, theme.raised);
-                    modal.text(box.x + 10, box.y + 8, option.label, theme.ink);
-                }
-                if (query.count == 0) {
-                    const empty = a.dialogControl(1);
-                    modal.text(empty.x, empty.y, "No commands found", theme.muted);
-                }
+                a.drawCommandPalette(modal, theme);
                 return;
             }
             if (kinds[a.page] == .drawer) {
@@ -975,6 +985,36 @@ const App = struct {
             tint = theme;
             tint.accent = ui.blend(theme.accent, theme.on_accent, a.hover[1] * 0.09);
             a.done.draw(modal, a.dialogControl(1), tint, a.currentDialog().opened and a.keyboard_focus and a.currentDialog().focus == 1);
+        }
+    }
+
+    fn drawCommandPalette(a: *App, c: Canvas, theme: ui.Theme) void {
+        const r = a.modalBounds();
+        const query = &a.commands.query.control;
+        const line = ui.blend(theme.panel, theme.ink, 0.1);
+        const search = CommandLayout.control(r, 0);
+        if (query.editor.len == 0) c.text(search.x + 15, search.y + @divTrunc(search.h, 2) - 10, "Search commands…", theme.muted);
+        query.editor.drawContent(c, search, theme, true);
+        c.fill(CommandLayout.divider(r, r.y + CommandLayout.search_h), line);
+        for (query.results[0..query.count], 0..) |option, i| {
+            const item = CommandLayout.control(r, i + 1);
+            if (i == query.cursor) c.rounded(item, 7, theme.raised);
+            c.text(item.x + 12, item.y + @divTrunc(item.h, 2) - 10, option.label, theme.ink);
+        }
+        if (query.count == 0) {
+            const list = Rect{ .x = r.x, .y = r.y + CommandLayout.search_h + 1, .w = r.w, .h = CommandLayout.list_pad * 2 + CommandLayout.rows * CommandLayout.row_h };
+            c.center(list, "No commands found", theme.muted);
+        }
+        const footer_y = r.y + r.h - CommandLayout.footer_h;
+        c.fill(CommandLayout.divider(r, footer_y - 1), line);
+        var x = r.x + 16;
+        const hints = [_][2][:0]const u8{ .{ "↑↓", "Navigate" }, .{ "↵", "Run" }, .{ "Esc", "Close" } };
+        for (hints) |hint| {
+            const cap = Rect{ .x = x, .y = footer_y + 10, .w = @max(22, c.measure(hint[0]) + 10), .h = 20 };
+            c.rounded(cap, 5, theme.raised);
+            c.typeAt(cap.x + @divTrunc(cap.w, 2), cap.y + @divTrunc(cap.h, 2), hint[0], theme.muted, 12, true);
+            c.typeAt(cap.x + cap.w + 7, cap.y + 2, hint[1], theme.muted, 13, false);
+            x = cap.x + cap.w + 7 + c.measure(hint[1]) + 18;
         }
     }
 

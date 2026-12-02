@@ -15,6 +15,8 @@ pub const Dialog = struct {
     origin_top: bool = false,
     fade: bool = true,
     duration_ms: u16 = ui.duration.modal,
+    /// Draw the title in the panel. Hidden titles still name the dialog for assistive technology.
+    show_title: bool = true,
 
     pub fn open(self: *Dialog, initial: usize) void {
         self.focus = initial;
@@ -54,7 +56,7 @@ pub const Dialog = struct {
         const surface = c.present(self.presence(), panel.x + @divTrunc(panel.w, 2), origin_y);
         surface.shadow(panel, 14, 7, 4, t);
         surface.rounded(panel, 14, t.panel);
-        surface.text(panel.x + 22, panel.y + 20, self.title, t.ink);
+        if (self.show_title) surface.text(panel.x + 22, panel.y + 20, self.title, t.ink);
         return surface;
     }
 };

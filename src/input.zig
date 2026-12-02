@@ -310,6 +310,8 @@ fn TextField(comptime capacity: usize, comptime multiline: bool) type {
                 }
                 return;
             }
+            // Text, caret and selection center on the field, whatever its height.
+            const mid = r.y + @divTrunc(r.h, 2);
             const start = self.visibleStart(c, r.w - 28);
             var end = self.len;
             while (end > start and c.measure(self.storage[start..end]) > r.w - 28) end = self.prev(end);
@@ -319,11 +321,11 @@ fn TextField(comptime capacity: usize, comptime multiline: bool) type {
                 if (b > a) {
                     const x0 = c.measure(self.storage[start..a]);
                     const x1 = c.measure(self.storage[start..b]);
-                    c.rounded(.{ .x = r.x + 12 + x0, .y = r.y + 9, .w = x1 - x0, .h = 24 }, 3, selectionColor(t, focused));
+                    c.rounded(.{ .x = r.x + 12 + x0, .y = mid - 12, .w = x1 - x0, .h = 24 }, 3, selectionColor(t, focused));
                 }
             }
-            c.text(r.x + 12, r.y + 11, self.storage[start..end], t.ink);
-            if (focused and self.selection() == null) c.rounded(.{ .x = r.x + 12 + c.measure(self.storage[start..self.caret]), .y = r.y + 10, .w = 2, .h = 22 }, 1, t.ink);
+            c.text(r.x + 12, mid - 10, self.storage[start..end], t.ink);
+            if (focused and self.selection() == null) c.rounded(.{ .x = r.x + 12 + c.measure(self.storage[start..self.caret]), .y = mid - 11, .w = 2, .h = 22 }, 1, t.ink);
         }
     };
 }

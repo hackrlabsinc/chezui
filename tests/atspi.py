@@ -676,7 +676,7 @@ for page, name, popup_name, query, hovered in [
     wait(lambda: box.queryText().getText(0, -1) == hovered and box.childCount == 0, page + " Enter accepts the hovered option")
 print("Combobox and Autocomplete: pointer hover highlights the option under it and Enter accepts it; Autocomplete shows no highlight before browsing")
 
-# The 360 × 222 palette is centered in the 960 × 640 window; its search field starts at (316, 257).
+# The 440 × 210 palette is centered in the 960 × 640 window; search text starts at x 280, centered on y 239.
 trigger = specimen("Command", "Find command", spi.ROLE_PUSH_BUTTON)
 activate(trigger)
 palette = wait(lambda: find(window, "Command palette"), "palette opens")
@@ -684,13 +684,13 @@ search = find(palette, "Search commands")
 text = search.queryText()
 subprocess.run(["xdotool", "type", "clear markers"], check=True)
 wait(lambda: text.getText(0, -1) == "clear markers", "type a query")
-subprocess.run(["xdotool", "mousemove", "--window", wid, "340", "274", "click", "--repeat", "2", "--delay", "80", "1"], check=True)
+subprocess.run(["xdotool", "mousemove", "--window", wid, "295", "239", "click", "--repeat", "2", "--delay", "80", "1"], check=True)
 wait(lambda: selection(text) == (0, 5), "double-click selects a word in the palette")
-subprocess.run(["xdotool", "sleep", "0.6", "mousemove", "--window", wid, "318", "274", "mousedown", "1",
-                "mousemove", "--window", wid, "340", "274", "mousemove", "--window", wid, "380", "274", "mouseup", "1"], check=True)
+subprocess.run(["xdotool", "sleep", "0.6", "mousemove", "--window", wid, "281", "239", "mousedown", "1",
+                "mousemove", "--window", wid, "300", "239", "mousemove", "--window", wid, "340", "239", "mouseup", "1"], check=True)
 wait(lambda: selection(text) and selection(text)[0] == 0 and selection(text)[1] > 5, "drag selects in the palette")
 dragged = selection(text)
-subprocess.run(["xdotool", "mousemove", "--window", wid, "600", "274", "sleep", "0.3"], check=True)
+subprocess.run(["xdotool", "mousemove", "--window", wid, "600", "239", "sleep", "0.3"], check=True)
 wait(lambda: True, "flush pointer motion")
 assert selection(text) == dragged and find(window, "Command palette"), "release ends the drag and keeps the palette open"
 subprocess.run(["xdotool", "key", "Escape"], check=True)
