@@ -30,7 +30,7 @@
                 ]
               )
             }''${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
-            if [[ ! -f build.zig.zon || ! -f src/explorer/sdl.h ]]; then
+            if [[ ! -f build.zig.zon || ! -f src/backends/sdl/sdl.h ]]; then
               echo "Run this command from the ChezUI repository root." >&2
               exit 2
             fi

@@ -1,206 +1,11 @@
 const std = @import("std");
-const s = @import("sdl");
+const backend = @import("chezui-sdl");
+const s = backend.c;
+const Canvas = backend.Canvas;
 const ui = @import("chezui");
 const Rect = ui.Rect;
-const ShapeShader = @import("shape_shader.zig").ShapeShader;
 const kinds = std.enums.values(ui.Component);
 const access = @import("linux_access");
-
-const Canvas = struct {
-    renderer: *s.SDL_Renderer,
-    engine: *s.TTF_TextEngine,
-    font: *s.TTF_Font,
-    density: f32,
-    shader: ?ShapeShader,
-    opacity: f32 = 1,
-    /// Scale about (origin_x, origin_y), then translate by (dx, dy), in logical pixels.
-    scale: f32 = 1,
-    origin_x: f32 = 0,
-    origin_y: f32 = 0,
-    dx: f32 = 0,
-    dy: f32 = 0,
-    clip: ?Rect = null,
-
-    fn color(c: Canvas, rgb: u24) void {
-        _ = s.SDL_SetRenderDrawColor(c.renderer, @truncate(rgb >> 16), @truncate(rgb >> 8), @truncate(rgb), @intFromFloat(255 * std.math.clamp(c.opacity, 0, 1)));
-    }
-
-    fn point(c: Canvas, x: f32, y: f32) [2]f32 {
-        return .{ c.origin_x + (x - c.origin_x) * c.scale + c.dx, c.origin_y + (y - c.origin_y) * c.scale + c.dy };
-    }
-
-    fn rect(c: Canvas, r: Rect) s.SDL_FRect {
-        const p = c.point(@floatFromInt(r.x), @floatFromInt(r.y));
-        return .{ .x = p[0], .y = p[1], .w = @as(f32, @floatFromInt(r.w)) * c.scale, .h = @as(f32, @floatFromInt(r.h)) * c.scale };
-    }
-
-    /// A copy whose drawing follows a popup's presence, anchored at `origin`.
-    pub fn present(c: Canvas, p: ui.Presence, origin_x: i32, origin_y: i32) Canvas {
-        var out = c;
-        out.opacity *= p.opacity;
-        out.scale = p.scale;
-        out.origin_x = @floatFromInt(origin_x);
-        out.origin_y = @floatFromInt(origin_y);
-        out.dx = p.dx;
-        out.dy = p.dy;
-        return out;
-    }
-
-    /// Restrict drawing to `r` until `unclip`. Clips nest by intersection.
-    pub fn clipTo(c: Canvas, r: Rect) Canvas {
-        var out = c;
-        var bounds = r;
-        if (c.clip) |outer| {
-            const x0 = @max(outer.x, r.x);
-            const y0 = @max(outer.y, r.y);
-            const x1 = @min(outer.x + outer.w, r.x + r.w);
-            const y1 = @min(outer.y + outer.h, r.y + r.h);
-            bounds = .{ .x = x0, .y = y0, .w = @max(0, x1 - x0), .h = @max(0, y1 - y0) };
-        }
-        out.clip = bounds;
-        out.applyClip(1);
-        return out;
-    }
-
-    pub fn unclip(c: Canvas, outer: Canvas) void {
-        _ = c;
-        if (outer.clip != null) outer.applyClip(1) else _ = s.SDL_SetRenderClipRect(outer.renderer, null);
-    }
-
-    /// SDL stores clip rectangles in the current render scale's units.
-    fn applyClip(c: Canvas, units: f32) void {
-        const r = c.clip orelse return;
-        const k = units;
-        const clip = s.SDL_Rect{
-            .x = @intFromFloat(@floor(@as(f32, @floatFromInt(r.x)) * k)),
-            .y = @intFromFloat(@floor(@as(f32, @floatFromInt(r.y)) * k)),
-            .w = @intFromFloat(@ceil(@as(f32, @floatFromInt(r.w)) * k)),
-            .h = @intFromFloat(@ceil(@as(f32, @floatFromInt(r.h)) * k)),
-        };
-        _ = s.SDL_SetRenderClipRect(c.renderer, &clip);
-    }
-
-    fn fill(c: Canvas, r: Rect, rgb: u24) void {
-        c.color(rgb);
-        _ = s.SDL_RenderFillRect(c.renderer, &c.rect(r));
-    }
-
-    pub fn pill(c: Canvas, r: Rect, rgb: u24) void {
-        c.rounded(r, @divTrunc(@min(r.w, r.h), 2), rgb);
-    }
-    pub fn checkmark(c: Canvas, r: Rect, p: f32, rgb: u24) void {
-        if (c.shader) |shader| if (shader.shape(c.renderer, c.rect(r), 0, rgb, c.density, 0, c.opacity, p, 0)) return;
-        const b = c.rect(r);
-        const x = b.x + b.w * 0.22;
-        const y = b.y + b.h * 0.52;
-        const mx = b.x + b.w * 0.42;
-        const my = b.y + b.h * 0.70;
-        const f = @min(1, p * 3);
-        c.color(rgb);
-        _ = s.SDL_RenderLine(c.renderer, x, y, x + (mx - x) * f, y + (my - y) * f);
-        if (p > 1.0 / 3.0) {
-            const t = (p - 1.0 / 3.0) * 1.5;
-            _ = s.SDL_RenderLine(c.renderer, mx, my, mx + b.w * 0.37 * t, my - b.h * 0.39 * t);
-        }
-    }
-
-    /// A round-capped ring segment covering 80% of a turn, starting at `turn` (0..1) clockwise from 3 o'clock.
-    pub fn arc(c: Canvas, r: Rect, turn: f32, rgb: u24) void {
-        if (c.shader) |shader| if (shader.shape(c.renderer, c.rect(r), 0, rgb, c.density, 0, c.opacity, 0, 1 + (turn - @floor(turn)) * 0.999)) return;
-        const b = c.rect(r);
-        const radius = @min(b.w, b.h) * 0.375;
-        c.color(rgb);
-        for (0..48) |i| {
-            const a = (turn + 0.8 * @as(f32, @floatFromInt(i)) / 47) * 2 * std.math.pi;
-            const x = b.x + b.w / 2 + @cos(a) * radius;
-            const y = b.y + b.h / 2 + @sin(a) * radius;
-            _ = s.SDL_RenderFillRect(c.renderer, &.{ .x = x - 1, .y = y - 1, .w = 2, .h = 2 });
-        }
-    }
-
-    pub fn rounded(c: Canvas, r: Rect, radius_px: i32, rgb: u24) void {
-        const radius: f32 = @as(f32, @floatFromInt(radius_px)) * c.scale;
-        const box = c.rect(r);
-        if (c.shader) |shader| {
-            if (shader.paint(c.renderer, box, radius, rgb, c.density, 0, c.opacity)) return;
-        }
-        const h = box.h;
-        const rows: usize = @intFromFloat(@ceil(h * c.density));
-        c.color(rgb);
-        for (0..rows) |row| {
-            const y = (@as(f32, @floatFromInt(row)) + 0.5) / c.density;
-            const dy = @max(0, radius - @min(y, h - y));
-            const inset = radius - @sqrt(@max(0, radius * radius - dy * dy));
-            var strip = box;
-            strip.y += y - 0.5 / c.density;
-            strip.x += inset;
-            strip.w -= 2 * inset;
-            strip.h = 1 / c.density;
-            _ = s.SDL_RenderFillRect(c.renderer, &strip);
-        }
-    }
-
-    /// A rounded shape shaded top to bottom. Raised faces catch light at the top; sunken wells at the bottom.
-    pub fn gloss(c: Canvas, r: Rect, radius_px: i32, rgb: u24, amount: f32, sunken: bool) void {
-        const mode = (if (sunken) @as(f32, 3) else 2) + std.math.clamp(amount, 0, 0.999);
-        if (c.shader) |shader| if (shader.shape(c.renderer, c.rect(r), @as(f32, @floatFromInt(radius_px)) * c.scale, rgb, c.density, 0, c.opacity, 0, mode)) return;
-        c.rounded(r, radius_px, rgb);
-    }
-
-    pub fn shadow(c: Canvas, r: Rect, radius: i32, blur: f32, offset: i32, t: ui.Theme) void {
-        var bounds = c.rect(r);
-        bounds.y += @as(f32, @floatFromInt(offset)) * c.scale;
-        if (c.shader) |shader| _ = shader.paint(c.renderer, bounds, @as(f32, @floatFromInt(radius)) * c.scale, t.shadow_color, c.density, blur * c.scale, t.shadow_opacity * c.opacity);
-    }
-
-    /// A soft, unclipped glow used for sweeps such as the skeleton shimmer.
-    pub fn glow(c: Canvas, r: Rect, blur: f32, rgb: u24, strength: f32) void {
-        if (c.shader) |shader| if (shader.paint(c.renderer, c.rect(r), 0, rgb, c.density, blur, strength * c.opacity)) return;
-        var faint = c;
-        faint.opacity *= strength * 0.5;
-        faint.fill(r, rgb);
-    }
-
-    pub fn measure(c: Canvas, label: []const u8) i32 {
-        if (label.len == 0) return 0;
-        _ = s.TTF_SetFontSize(c.font, 14 * c.density);
-        var width: c_int = 0;
-        _ = s.TTF_GetStringSize(c.font, label.ptr, label.len, &width, null);
-        return @intFromFloat(@round(@as(f32, @floatFromInt(width)) / c.density));
-    }
-    pub fn text(c: Canvas, x: i32, y: i32, label: []const u8, rgb: u24) void {
-        c.typeAt(x, y, label, rgb, 14, false);
-    }
-
-    fn typeAt(c: Canvas, x: i32, y: i32, label: []const u8, rgb: u24, size: f32, centered: bool) void {
-        if (label.len == 0 or c.opacity <= 0) return;
-        _ = s.TTF_SetFontSize(c.font, size * c.scale * c.density);
-        const text_obj = s.TTF_CreateText(c.engine, c.font, label.ptr, label.len) orelse return;
-        defer s.TTF_DestroyText(text_obj);
-        _ = s.TTF_SetTextColor(text_obj, @truncate(rgb >> 16), @truncate(rgb >> 8), @truncate(rgb), @intFromFloat(255 * std.math.clamp(c.opacity, 0, 1)));
-        var width: c_int = 0;
-        var height: c_int = 0;
-        _ = s.TTF_GetTextSize(text_obj, &width, &height);
-        _ = s.SDL_SetRenderScale(c.renderer, 1, 1);
-        c.applyClip(c.density);
-        defer {
-            _ = s.SDL_SetRenderScale(c.renderer, c.density, c.density);
-            c.applyClip(1);
-        }
-        const p = c.point(@floatFromInt(x), @floatFromInt(y));
-        const ox: f32 = if (centered) @as(f32, @floatFromInt(width)) / 2 else 0;
-        const oy: f32 = if (centered) @as(f32, @floatFromInt(height)) / 2 else 0;
-        _ = s.TTF_DrawRendererText(text_obj, @round(p[0] * c.density - ox), @round(p[1] * c.density - oy));
-    }
-
-    pub fn centerSized(c: Canvas, r: Rect, label: [:0]const u8, rgb: u24, size: f32) void {
-        c.typeAt(r.x + @divFloor(r.w, 2), r.y + @divFloor(r.h, 2), label, rgb, size, true);
-    }
-
-    pub fn center(c: Canvas, r: Rect, label: [:0]const u8, rgb: u24) void {
-        c.typeAt(r.x + @divFloor(r.w, 2), r.y + @divFloor(r.h, 2), label, rgb, 14, true);
-    }
-};
 
 fn copyText(text: []const u8) void {
     if (text.len == 0) return;
@@ -2242,22 +2047,13 @@ pub fn main(init: std.process.Init) !void {
     const capture = args.len >= 3 and std.mem.eql(u8, args[1], "--capture");
     const w = if (capture and args.len >= 5) try std.fmt.parseInt(i32, args[3], 10) else 960;
     const h = if (capture and args.len >= 5) try std.fmt.parseInt(i32, args[4], 10) else 640;
-    const window = s.SDL_CreateWindow("ChezUI / Component explorer", w, h, s.SDL_WINDOW_RESIZABLE | s.SDL_WINDOW_HIGH_PIXEL_DENSITY) orelse return sdlError();
-    defer s.SDL_DestroyWindow(window);
-    const renderer = s.SDL_CreateRenderer(window, "gpu") orelse s.SDL_CreateRenderer(window, null) orelse return sdlError();
-    defer s.SDL_DestroyRenderer(renderer);
-    _ = s.SDL_SetRenderDrawBlendMode(renderer, s.SDL_BLENDMODE_BLEND);
-    const shader = ShapeShader.init(renderer);
-    defer if (shader) |value| value.deinit();
-    _ = s.SDL_SetWindowMinimumSize(window, 620, 400);
     if (!s.TTF_Init()) return sdlError();
     defer s.TTF_Quit();
-    const bytes = @embedFile("fonts/Inter.ttf");
-    const override = s.SDL_getenv("CHEZUI_FONT");
-    const font = (if (override != null) s.TTF_OpenFont(override, 14) else s.TTF_OpenFontIO(s.SDL_IOFromConstMem(bytes.ptr, bytes.len), true, 14)) orelse return sdlError();
-    defer s.TTF_CloseFont(font);
-    const engine = s.TTF_CreateRendererTextEngine(renderer) orelse return sdlError();
-    defer s.TTF_DestroyRendererTextEngine(engine);
+    const surface = try backend.Surface.init(.{ .title = "ChezUI / Component explorer", .width = w, .height = h, .min_width = 620, .min_height = 400, .font_path = s.SDL_getenv("CHEZUI_FONT") });
+    defer surface.deinit();
+    const window = surface.window;
+    const renderer = surface.renderer;
+    const shader = surface.shader;
     var items = [_]ui.Toggle{ .{ .label = "Left", .pressed = true }, .{ .label = "Center" }, .{ .label = "Right" } };
     var quality = [_]ui.ChoiceOption{ .{ .label = "Full resolution", .checked = true }, .{ .label = "Proxy media", .disabled = true }, .{ .label = "Half resolution" } };
     var overlays = [_]ui.ChoiceOption{ .{ .label = "Safe margins", .checked = true }, .{ .label = "Tracking points", .disabled = true }, .{ .label = "Grid lines" } };
@@ -2308,7 +2104,7 @@ pub fn main(init: std.process.Init) !void {
             if (kinds[app.page] == .switch_control) app.toggle.activate();
         }
     }
-    var canvas: Canvas = .{ .renderer = renderer, .font = font, .engine = engine, .density = 1, .shader = shader };
+    var canvas = surface.canvas();
     std.debug.print("Renderer: {s}, rounded shader: {}\n", .{ s.SDL_GetRendererName(renderer), shader != null });
     if (args.len == 2 and std.mem.eql(u8, args[1], "--smoke")) {
         for (0..2) |theme| {
