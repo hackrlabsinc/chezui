@@ -208,9 +208,31 @@ pub const SegmentedControl = struct {
 
 pub const Switch = struct {
     checked: bool = false,
+    /// Held by a pointer or key; the thumb stretches toward its travel direction.
+    pressed: bool = false,
     position: Transition = .{},
+    track: Transition = .{},
+    stretch: Transition = .{},
+    stretch_wait: u64 = 0,
     pub fn advance(self: *Switch, dt: u64, reduced: bool) bool {
-        return self.position.advance(if (self.checked) 1 else 0, dt, 145, reduced);
+        const target: f32 = if (self.checked) 1 else 0;
+        var moving = self.position.advance(target, dt, duration.switch_thumb, reduced);
+        moving = self.track.advance(target, dt, 200, reduced) or moving;
+        // Coss delays the press stretch by 100 ms, then scales over 100 ms.
+        const want: f32 = if (self.pressed) 1 else 0;
+        if (want != self.stretch.target and !reduced) {
+            if (self.stretch_wait < 100) {
+                self.stretch_wait += dt;
+                return true;
+            }
+        }
+        self.stretch_wait = 0;
+        return self.stretch.advance(want, dt, 100, reduced) or moving;
+    }
+
+    pub fn press(self: *Switch, down: bool) void {
+        self.pressed = down;
+        self.stretch_wait = 0;
     }
 
     pub fn activate(self: *Switch) void {
@@ -218,9 +240,13 @@ pub const Switch = struct {
     }
 
     pub fn draw(self: Switch, canvas: anytype, r: Rect, theme: Theme) void {
-        canvas.pill(r, blend(theme.raised, theme.accent, self.position.value));
+        canvas.pill(r, blend(theme.raised, theme.accent, self.track.value));
         const offset: i32 = @intFromFloat(@round(self.position.value * @as(f32, @floatFromInt(r.w - r.h))));
-        const thumb = Rect{ .x = r.x + offset + 3, .y = r.y + 3, .w = r.h - 6, .h = r.h - 6 };
+        const size = r.h - 6;
+        const extra: i32 = @intFromFloat(@round(@as(f32, @floatFromInt(size)) * 0.1 * self.stretch.value));
+        // Unchecked thumbs grow from their left edge, checked thumbs from their right.
+        const grow_left: i32 = if (self.checked) extra else 0;
+        const thumb = Rect{ .x = r.x + offset + 3 - grow_left, .y = r.y + 3, .w = size + extra, .h = size };
         raisedFace(canvas, thumb, @divFloor(thumb.h, 2), blend(theme.ink, theme.on_accent, self.position.value), theme, 1.4);
     }
 };
@@ -257,6 +283,9 @@ test {
 pub const Accordion = @import("disclosure.zig").Accordion;
 pub const Collapsible = @import("disclosure.zig").Collapsible;
 pub const Transition = @import("motion.zig").Transition;
+pub const Ease = @import("motion.zig").Ease;
+pub const Presence = @import("motion.zig").Presence;
+pub const duration = @import("motion.zig").duration;
 test {
     _ = @import("motion.zig");
 }
@@ -353,6 +382,10 @@ pub const Drawer = @import("drawer.zig").Drawer;
 pub const OtpField = @import("otp.zig").OtpField;
 
 pub const Popover = @import("floating.zig").Popover;
+pub const HoverIntent = @import("floating.zig").HoverIntent;
+test {
+    _ = @import("floating.zig");
+}
 pub const PreviewCard = @import("floating.zig").PreviewCard;
 pub const Tooltip = @import("floating.zig").Tooltip;
 pub const Toast = @import("floating.zig").Toast;
@@ -388,8 +421,8 @@ test "calendar crosses leap day and selects inclusive reverse ranges" {
 }
 
 test "drawer swipe snaps and dismisses a nested drawer before its parent" {
-    var root = Drawer{ .dialog = .{ .title = "Tracks" } };
-    var child = Drawer{ .dialog = .{ .title = "Settings" } };
+    var root = Drawer.init("Tracks");
+    var child = Drawer.init("Settings");
     root.dialog.open(1);
     try std.testing.expect(root.openChild(&child));
     child.begin(200);
@@ -397,6 +430,7 @@ test "drawer swipe snaps and dismisses a nested drawer before its parent" {
     child.release();
     try std.testing.expect(child.expanded and root.top() == &child);
     for (0..2) |_| {
+        while (child.advance(16, false)) {}
         child.begin(140);
         child.move(220);
         child.release();

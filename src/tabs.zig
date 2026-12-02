@@ -47,7 +47,7 @@ pub const Tabs = struct {
         return null;
     }
     pub fn advance(self: *Tabs, dt: u64, reduced: bool) bool {
-        return self.indicator.advance(@floatFromInt(self.selected), dt, 145, reduced);
+        return self.indicator.advance(@floatFromInt(self.selected), dt, ui.duration.tabs, reduced);
     }
     pub fn draw(self: Tabs, c: anytype, r: ui.Rect, t: ui.Theme, focused: bool, hover: []const f32) void {
         c.rounded(r, 10, t.background);

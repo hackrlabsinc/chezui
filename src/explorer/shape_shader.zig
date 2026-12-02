@@ -33,13 +33,13 @@ pub const ShapeShader = struct {
     }
 
     pub fn paint(self: ShapeShader, renderer: *s.SDL_Renderer, r: s.SDL_FRect, radius: f32, color: u24, density: f32, blur: f32, opacity: f32) bool {
-        return self.shape(renderer, r, radius, color, density, blur, opacity, 0);
+        return self.shape(renderer, r, radius, color, density, blur, opacity, 0, 0);
     }
-    pub fn shape(self: ShapeShader, renderer: *s.SDL_Renderer, r: s.SDL_FRect, radius: f32, color: u24, density: f32, blur: f32, opacity: f32, stroke: f32) bool {
+    pub fn shape(self: ShapeShader, renderer: *s.SDL_Renderer, r: s.SDL_FRect, radius: f32, color: u24, density: f32, blur: f32, opacity: f32, stroke: f32, mode: f32) bool {
         const uniforms = [12]f32{
             r.x * density,                              r.y * density,                                     r.w * density,                              r.h * density,
             @as(f32, @floatFromInt(color >> 16)) / 255, @as(f32, @floatFromInt((color >> 8) & 255)) / 255, @as(f32, @floatFromInt(color & 255)) / 255, opacity,
-            radius * density,                           blur * density,                                    stroke,                                     0,
+            radius * density,                           blur * density,                                    stroke,                                     mode,
         };
         if (!s.SDL_SetGPURenderStateFragmentUniforms(self.state, 0, &uniforms, @sizeOf(@TypeOf(uniforms)))) return false;
         if (!s.SDL_SetGPURenderState(renderer, self.state)) return false;

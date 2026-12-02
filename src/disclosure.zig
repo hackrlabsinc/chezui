@@ -7,7 +7,7 @@ pub const Collapsible = struct {
     content_height: i32 = 52,
     reveal: ui.Transition = .{},
     pub fn advance(self: *Collapsible, dt: u64, reduced: bool) bool {
-        return self.reveal.advance(if (self.expanded) 1 else 0, dt, 180, reduced);
+        return self.reveal.advance(if (self.expanded) 1 else 0, dt, ui.duration.disclosure, reduced);
     }
     pub fn visibleHeight(self: Collapsible) i32 {
         return @intFromFloat(@round(@as(f32, @floatFromInt(self.content_height)) * self.reveal.value));

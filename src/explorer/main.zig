@@ -13,26 +13,84 @@ const Canvas = struct {
     density: f32,
     shader: ?ShapeShader,
     opacity: f32 = 1,
+    /// Scale about (origin_x, origin_y), then translate by (dx, dy), in logical pixels.
+    scale: f32 = 1,
+    origin_x: f32 = 0,
+    origin_y: f32 = 0,
+    dx: f32 = 0,
+    dy: f32 = 0,
+    clip: ?Rect = null,
 
     fn color(c: Canvas, rgb: u24) void {
-        _ = s.SDL_SetRenderDrawColor(c.renderer, @truncate(rgb >> 16), @truncate(rgb >> 8), @truncate(rgb), @intFromFloat(255 * c.opacity));
+        _ = s.SDL_SetRenderDrawColor(c.renderer, @truncate(rgb >> 16), @truncate(rgb >> 8), @truncate(rgb), @intFromFloat(255 * std.math.clamp(c.opacity, 0, 1)));
     }
 
-    fn rect(r: Rect) s.SDL_FRect {
-        return .{ .x = @floatFromInt(r.x), .y = @floatFromInt(r.y), .w = @floatFromInt(r.w), .h = @floatFromInt(r.h) };
+    fn point(c: Canvas, x: f32, y: f32) [2]f32 {
+        return .{ c.origin_x + (x - c.origin_x) * c.scale + c.dx, c.origin_y + (y - c.origin_y) * c.scale + c.dy };
+    }
+
+    fn rect(c: Canvas, r: Rect) s.SDL_FRect {
+        const p = c.point(@floatFromInt(r.x), @floatFromInt(r.y));
+        return .{ .x = p[0], .y = p[1], .w = @as(f32, @floatFromInt(r.w)) * c.scale, .h = @as(f32, @floatFromInt(r.h)) * c.scale };
+    }
+
+    /// A copy whose drawing follows a popup's presence, anchored at `origin`.
+    pub fn present(c: Canvas, p: ui.Presence, origin_x: i32, origin_y: i32) Canvas {
+        var out = c;
+        out.opacity *= p.opacity;
+        out.scale = p.scale;
+        out.origin_x = @floatFromInt(origin_x);
+        out.origin_y = @floatFromInt(origin_y);
+        out.dx = p.dx;
+        out.dy = p.dy;
+        return out;
+    }
+
+    /// Restrict drawing to `r` until `unclip`. Clips nest by intersection.
+    pub fn clipTo(c: Canvas, r: Rect) Canvas {
+        var out = c;
+        var bounds = r;
+        if (c.clip) |outer| {
+            const x0 = @max(outer.x, r.x);
+            const y0 = @max(outer.y, r.y);
+            const x1 = @min(outer.x + outer.w, r.x + r.w);
+            const y1 = @min(outer.y + outer.h, r.y + r.h);
+            bounds = .{ .x = x0, .y = y0, .w = @max(0, x1 - x0), .h = @max(0, y1 - y0) };
+        }
+        out.clip = bounds;
+        out.applyClip(1);
+        return out;
+    }
+
+    pub fn unclip(c: Canvas, outer: Canvas) void {
+        _ = c;
+        if (outer.clip != null) outer.applyClip(1) else _ = s.SDL_SetRenderClipRect(outer.renderer, null);
+    }
+
+    /// SDL stores clip rectangles in the current render scale's units.
+    fn applyClip(c: Canvas, units: f32) void {
+        const r = c.clip orelse return;
+        const k = units;
+        const clip = s.SDL_Rect{
+            .x = @intFromFloat(@floor(@as(f32, @floatFromInt(r.x)) * k)),
+            .y = @intFromFloat(@floor(@as(f32, @floatFromInt(r.y)) * k)),
+            .w = @intFromFloat(@ceil(@as(f32, @floatFromInt(r.w)) * k)),
+            .h = @intFromFloat(@ceil(@as(f32, @floatFromInt(r.h)) * k)),
+        };
+        _ = s.SDL_SetRenderClipRect(c.renderer, &clip);
     }
 
     fn fill(c: Canvas, r: Rect, rgb: u24) void {
         c.color(rgb);
-        _ = s.SDL_RenderFillRect(c.renderer, &rect(r));
+        _ = s.SDL_RenderFillRect(c.renderer, &c.rect(r));
     }
 
     pub fn pill(c: Canvas, r: Rect, rgb: u24) void {
         c.rounded(r, @divTrunc(@min(r.w, r.h), 2), rgb);
     }
     pub fn checkmark(c: Canvas, r: Rect, p: f32, rgb: u24) void {
-        if (c.shader) |shader| if (shader.shape(c.renderer, rect(r), 0, rgb, c.density, 0, c.opacity, p)) return;
-        const b = rect(r);
+        if (c.shader) |shader| if (shader.shape(c.renderer, c.rect(r), 0, rgb, c.density, 0, c.opacity, p, 0)) return;
+        const b = c.rect(r);
         const x = b.x + b.w * 0.22;
         const y = b.y + b.h * 0.52;
         const mx = b.x + b.w * 0.42;
@@ -46,19 +104,34 @@ const Canvas = struct {
         }
     }
 
-    pub fn rounded(c: Canvas, r: Rect, radius_px: i32, rgb: u24) void {
-        const radius: f32 = @floatFromInt(radius_px);
-        if (c.shader) |shader| {
-            if (shader.paint(c.renderer, rect(r), radius, rgb, c.density, 0, c.opacity)) return;
+    /// A round-capped ring segment covering 80% of a turn, starting at `turn` (0..1) clockwise from 3 o'clock.
+    pub fn arc(c: Canvas, r: Rect, turn: f32, rgb: u24) void {
+        if (c.shader) |shader| if (shader.shape(c.renderer, c.rect(r), 0, rgb, c.density, 0, c.opacity, 0, 1 + (turn - @floor(turn)) * 0.999)) return;
+        const b = c.rect(r);
+        const radius = @min(b.w, b.h) * 0.375;
+        c.color(rgb);
+        for (0..48) |i| {
+            const a = (turn + 0.8 * @as(f32, @floatFromInt(i)) / 47) * 2 * std.math.pi;
+            const x = b.x + b.w / 2 + @cos(a) * radius;
+            const y = b.y + b.h / 2 + @sin(a) * radius;
+            _ = s.SDL_RenderFillRect(c.renderer, &.{ .x = x - 1, .y = y - 1, .w = 2, .h = 2 });
         }
-        const h: f32 = @floatFromInt(r.h);
+    }
+
+    pub fn rounded(c: Canvas, r: Rect, radius_px: i32, rgb: u24) void {
+        const radius: f32 = @as(f32, @floatFromInt(radius_px)) * c.scale;
+        const box = c.rect(r);
+        if (c.shader) |shader| {
+            if (shader.paint(c.renderer, box, radius, rgb, c.density, 0, c.opacity)) return;
+        }
+        const h = box.h;
         const rows: usize = @intFromFloat(@ceil(h * c.density));
         c.color(rgb);
         for (0..rows) |row| {
             const y = (@as(f32, @floatFromInt(row)) + 0.5) / c.density;
             const dy = @max(0, radius - @min(y, h - y));
             const inset = radius - @sqrt(@max(0, radius * radius - dy * dy));
-            var strip = rect(r);
+            var strip = box;
             strip.y += y - 0.5 / c.density;
             strip.x += inset;
             strip.w -= 2 * inset;
@@ -68,10 +141,19 @@ const Canvas = struct {
     }
 
     pub fn shadow(c: Canvas, r: Rect, radius: i32, blur: f32, offset: i32, t: ui.Theme) void {
-        var bounds = rect(r);
-        bounds.y += @floatFromInt(offset);
-        if (c.shader) |shader| _ = shader.paint(c.renderer, bounds, @floatFromInt(radius), t.shadow_color, c.density, blur, t.shadow_opacity);
+        var bounds = c.rect(r);
+        bounds.y += @as(f32, @floatFromInt(offset)) * c.scale;
+        if (c.shader) |shader| _ = shader.paint(c.renderer, bounds, @as(f32, @floatFromInt(radius)) * c.scale, t.shadow_color, c.density, blur * c.scale, t.shadow_opacity * c.opacity);
     }
+
+    /// A soft, unclipped glow used for sweeps such as the skeleton shimmer.
+    pub fn glow(c: Canvas, r: Rect, blur: f32, rgb: u24, strength: f32) void {
+        if (c.shader) |shader| if (shader.paint(c.renderer, c.rect(r), 0, rgb, c.density, blur, strength * c.opacity)) return;
+        var faint = c;
+        faint.opacity *= strength * 0.5;
+        faint.fill(r, rgb);
+    }
+
     pub fn measure(c: Canvas, label: []const u8) i32 {
         if (label.len == 0) return 0;
         _ = s.TTF_SetFontSize(c.font, 14 * c.density);
@@ -84,19 +166,24 @@ const Canvas = struct {
     }
 
     fn typeAt(c: Canvas, x: i32, y: i32, label: []const u8, rgb: u24, size: f32, centered: bool) void {
-        if (label.len == 0) return;
-        _ = s.TTF_SetFontSize(c.font, size * c.density);
+        if (label.len == 0 or c.opacity <= 0) return;
+        _ = s.TTF_SetFontSize(c.font, size * c.scale * c.density);
         const text_obj = s.TTF_CreateText(c.engine, c.font, label.ptr, label.len) orelse return;
         defer s.TTF_DestroyText(text_obj);
-        _ = s.TTF_SetTextColor(text_obj, @truncate(rgb >> 16), @truncate(rgb >> 8), @truncate(rgb), @intFromFloat(255 * c.opacity));
+        _ = s.TTF_SetTextColor(text_obj, @truncate(rgb >> 16), @truncate(rgb >> 8), @truncate(rgb), @intFromFloat(255 * std.math.clamp(c.opacity, 0, 1)));
         var width: c_int = 0;
         var height: c_int = 0;
         _ = s.TTF_GetTextSize(text_obj, &width, &height);
         _ = s.SDL_SetRenderScale(c.renderer, 1, 1);
-        defer _ = s.SDL_SetRenderScale(c.renderer, c.density, c.density);
-        const dx: f32 = if (centered) @as(f32, @floatFromInt(width)) / 2 else 0;
-        const dy: f32 = if (centered) @as(f32, @floatFromInt(height)) / 2 else 0;
-        _ = s.TTF_DrawRendererText(text_obj, @round(@as(f32, @floatFromInt(x)) * c.density - dx), @round(@as(f32, @floatFromInt(y)) * c.density - dy));
+        c.applyClip(c.density);
+        defer {
+            _ = s.SDL_SetRenderScale(c.renderer, c.density, c.density);
+            c.applyClip(1);
+        }
+        const p = c.point(@floatFromInt(x), @floatFromInt(y));
+        const ox: f32 = if (centered) @as(f32, @floatFromInt(width)) / 2 else 0;
+        const oy: f32 = if (centered) @as(f32, @floatFromInt(height)) / 2 else 0;
+        _ = s.TTF_DrawRendererText(text_obj, @round(p[0] * c.density - ox), @round(p[1] * c.density - oy));
     }
 
     pub fn center(c: Canvas, r: Rect, label: [:0]const u8, rgb: u24) void {
@@ -137,7 +224,12 @@ const App = struct {
     toast: ui.Toast = .{ .message = "Timeline marker added" },
     hint_dismissed: bool = false,
     otp: ui.OtpField(6) = .{},
-    drawer: ui.Drawer = .{ .dialog = .{ .title = "Track settings" } },
+    drawer: ui.Drawer = ui.Drawer.init("Track settings"),
+    hint: ui.HoverIntent = .{},
+    date_pop: ui.Popover = .{},
+    export_bar: ui.Transition = .{ .value = 0.62, .from = 0.62, .target = 0.62 },
+    export_target: f32 = 0.62,
+    export_next: u64 = 0,
     drawer_trigger: ui.Button = .{ .label = "Track settings" },
     tools: ui.Toolbar = .{ .name = "Marker tools", .items = &.{ .{ .label = "Add" }, .{ .label = "Remove" }, .{ .label = "Reset" } } },
     trail: ui.Breadcrumb = ui.Breadcrumb.init(&.{ "Projects", "Interview", "Sequence" }) catch unreachable,
@@ -148,7 +240,7 @@ const App = struct {
     shortcut: ui.Kbd = .{ .keys = &.{ "Ctrl", "K" }, .spoken = "Control plus K" },
     avatar: ui.Avatar = .{ .name = "Maya Chen", .initials = "MC" },
     alert: ui.Alert = .{ .title = "Clip offline", .description = "Locate the source file to resume playback." },
-    sheet: ui.Sheet = .{ .dialog = .{ .title = "Viewer inspector" } },
+    sheet: ui.Sheet = ui.Sheet.init("Viewer inspector", .right),
     sheet_trigger: ui.Button = .{ .label = "Open inspector" },
     settings: ui.Dialog = .{ .title = "Viewer settings" },
     clear_alert: ui.AlertDialog = ui.AlertDialog.init("Clear timeline markers?", "This removes all markers from the timeline.", "Clear markers"),
@@ -287,8 +379,8 @@ const App = struct {
     fn floatVisible(a: *const App) bool {
         return switch (kinds[a.page]) {
             .popover => a.floating.opened,
-            .toast => a.toast.deadline != null,
-            .tooltip, .preview_card => !a.hint_dismissed and (a.focus == .specimen or a.specimen().contains(a.pointer_x, a.pointer_y) or (kinds[a.page] == .preview_card and a.floatBounds().contains(a.pointer_x, a.pointer_y))),
+            .toast => a.toast.visible(),
+            .tooltip, .preview_card => !a.hint_dismissed and a.hint.open,
             else => false,
         };
     }
@@ -296,12 +388,19 @@ const App = struct {
         switch (kinds[a.page]) {
             .toast => {
                 a.markers +|= 1;
-                a.toast.show(s.SDL_GetTicks());
+                a.toast.show();
             },
             .popover => a.floating.toggle(),
             .preview_card, .tooltip => a.hint_dismissed = false,
             else => {},
         }
+    }
+    /// Pointer rests on the trigger, or on an open preview card.
+    fn hintHovered(a: *const App) bool {
+        return a.specimen().contains(a.pointer_x, a.pointer_y) or (kinds[a.page] == .preview_card and a.hint.open and a.floatBounds().contains(a.pointer_x, a.pointer_y));
+    }
+    fn toastRect(a: *const App) Rect {
+        return .{ .x = a.width - 256, .y = a.height - 100, .w = 230, .h = 44 };
     }
     fn viewport(a: *const App) Rect {
         return .{ .x = 0, .y = 0, .w = a.width, .h = a.height };
@@ -329,6 +428,10 @@ const App = struct {
     fn dialogControl(a: *App, i: usize) Rect {
         const r = a.modalBounds();
         if (kinds[a.page] == .command) return .{ .x = r.x + 16, .y = r.y + 48 + @as(i32, @intCast(i)) * 38, .w = r.w - 32, .h = 34 };
+        if (kinds[a.page] == .drawer) {
+            const bottom = r.y + r.h - ui.Drawer.overhang;
+            return if (i == 0) .{ .x = r.x + 22, .y = r.y + 54, .w = 168, .h = 36 } else .{ .x = r.x + r.w - 106, .y = bottom - 58, .w = 84, .h = 36 };
+        }
         if (kinds[a.page] == .alert_dialog) return .{ .x = r.x + r.w - if (i == 0) @as(i32, 234) else 138, .y = r.y + r.h - 58, .w = if (i == 0) 86 else 116, .h = 36 };
         return if (i == 0) .{ .x = r.x + 22, .y = r.y + 54, .w = 168, .h = 36 } else .{ .x = r.x + r.w - 106, .y = r.y + r.h - 58, .w = 84, .h = 36 };
     }
@@ -618,13 +721,13 @@ const App = struct {
             .segmented_control => a.views.draw(c, a.specimen(), interactive_theme),
             .switch_control => a.toggle.draw(c, a.specimen(), interactive_theme),
             .checkbox => a.checkbox.draw(c, a.specimen(), interactive_theme),
-            .progress => (ui.Progress{ .fraction = 0.62 }).draw(c, a.specimen(), theme),
+            .progress => (ui.Progress{ .fraction = a.export_bar.value }).draw(c, a.specimen(), theme),
             .badge => (ui.Badge{ .label = "In review" }).draw(c, a.specimen(), theme),
             .button => a.button.draw(c, a.specimen(), interactive_theme, a.focus == .specimen),
             .spinner => (ui.Spinner{}).draw(c, a.specimen(), theme, a.loading_tick, a.reduced_motion),
             .skeleton => {
                 const r = a.specimen();
-                for ([_]i32{ 3, 2, 1 }, 0..) |fraction, i| (ui.Skeleton{}).draw(c, .{ .x = r.x + 12, .y = r.y + 12 + @as(i32, @intCast(i)) * 24, .w = @divTrunc((r.w - 24) * fraction, 4), .h = 12 }, theme, a.loading_tick, a.reduced_motion);
+                for ([_]i32{ 3, 2, 1 }, 0..) |fraction, i| (ui.Skeleton{}).draw(c, .{ .x = r.x + 12, .y = r.y + 12 + @as(i32, @intCast(i)) * 24, .w = @divTrunc((r.w - 24) * fraction, 4), .h = 12 }, a.viewport(), theme, a.loading_tick, a.reduced_motion);
             },
             .card => {
                 const body = (ui.Card{ .title = "Interview A" }).draw(c, a.specimen(), theme);
@@ -769,35 +872,35 @@ const App = struct {
             popup_canvas.opacity = a.preview_scale.reveal.value;
             a.preview_scale.drawPopup(popup_canvas, a.preview_scale.popup(a.specimen(), a.height - 8), theme);
         }
-        if (kinds[a.page] == .date_picker and a.date_picker.opened) {
+        if (kinds[a.page] == .date_picker and a.date_pop.reveal.value > 0) {
             const r = a.dateBounds();
-            a.floating.draw(c, r, theme);
-            a.date_picker.calendar.draw(c, r, theme, true);
+            const pc = a.date_pop.draw(c, a.specimen(), r, theme);
+            a.date_picker.calendar.draw(pc, r, theme, true);
         }
         if (a.menuPage()) a.actions_menu.draw(c, a.viewport(), theme);
-        if (a.floatVisible()) {
+        if (a.floatingPage() and kinds[a.page] != .toast and a.floating.reveal.value > 0) {
             const r = a.floatBounds();
             switch (kinds[a.page]) {
-                .tooltip => a.tip.draw(c, r, theme),
-                .preview_card => a.preview.draw(c, r, theme),
                 .popover => {
-                    a.floating.draw(c, r, theme);
-                    c.text(r.x + 12, r.y + 14, "Interview A", theme.ink);
-                    c.text(r.x + 12, r.y + 43, "Duration   00:04:32", theme.muted);
+                    const pc = a.floating.draw(c, a.specimen(), r, theme);
+                    pc.text(r.x + 12, r.y + 14, "Interview A", theme.ink);
+                    pc.text(r.x + 12, r.y + 43, "Duration   00:04:32", theme.muted);
                 },
-                .toast => a.toast.draw(c, .{ .x = a.width - 256, .y = a.height - 100, .w = 230, .h = 44 }, theme),
-                else => {},
+                else => {
+                    const o = a.floating.origin(a.specimen(), r);
+                    const pc = c.present(ui.Presence.of(a.floating.reveal.value, 0.98, 0, 0), o[0], o[1]);
+                    if (kinds[a.page] == .tooltip) a.tip.draw(pc, r, theme) else a.preview.draw(pc, r, theme);
+                },
             }
         }
+        if (kinds[a.page] == .toast) a.toast.draw(c, a.toastRect(), theme);
         if (a.suggestionPage()) {
             var popup_canvas = c;
             popup_canvas.opacity = a.suggestions().picker.reveal.value;
             a.suggestions().drawPopup(popup_canvas, a.suggestions().popup(a.specimen(), a.height - 8), theme);
         }
         if (a.modalPage() and a.currentDialog().reveal.value > 0) {
-            a.currentDialog().drawSurface(c, a.viewport(), a.modalBounds(), theme);
-            var modal = c;
-            modal.opacity *= a.currentDialog().reveal.value;
+            const modal = a.currentDialog().drawSurface(c, a.viewport(), a.modalBounds(), theme);
             if (kinds[a.page] == .command) {
                 const query = &a.commands.query.control;
                 query.editor.draw(modal, a.dialogControl(0), theme, true);
@@ -1049,7 +1152,7 @@ const App = struct {
             if (code == s.SDLK_ESCAPE) {
                 a.floating.opened = false;
                 a.hint_dismissed = true;
-                a.toast.deadline = null;
+                a.toast.dismiss();
                 return;
             }
             if (code == s.SDLK_TAB) a.floating.opened = false;
@@ -1341,7 +1444,10 @@ const App = struct {
             .appearance => a.appearance.move(!back),
             .specimen => switch (kinds[a.page]) {
                 .segmented_control => a.views.move(!back),
-                .switch_control => if (activate) a.toggle.activate(),
+                .switch_control => if (activate) {
+                    a.toggle.activate();
+                    if (code == s.SDLK_SPACE) a.toggle.press(true);
+                },
                 .checkbox => if (activate) a.checkbox.activate(),
                 .toolbar => if (activate) a.navAction(a.tools.focus) else a.tools.move(!back),
                 .breadcrumb => if (activate) a.navAction(a.trail.focus) else if (a.trail.current > 0) {
@@ -1390,6 +1496,7 @@ const App = struct {
     }
 
     fn keyUp(a: *App, code: s.SDL_Keycode) void {
+        if (code == s.SDLK_SPACE) a.toggle.press(false);
         if (code == s.SDLK_SPACE and kinds[a.page] == .form and a.focus == .specimen and a.preset.button.release()) a.submitPreset();
         if ((code == s.SDLK_RETURN or code == s.SDLK_SPACE) and kinds[a.page] == .input_group and a.focus == .specimen and a.filter.focus == .action and a.filter.action.release()) a.clearFilter();
         if ((code == s.SDLK_RETURN or code == s.SDLK_SPACE) and a.focus == .specimen and kinds[a.page] == .button and a.button.release()) a.markers += 1;
@@ -1953,6 +2060,11 @@ pub fn main(init: std.process.Init) !void {
     const trace_frames = s.SDL_getenv("CHEZUI_TRACE_FRAMES") != null;
     const motion = s.SDL_getenv("CHEZUI_REDUCED_MOTION");
     app.reduced_motion = motion != null and std.mem.eql(u8, std.mem.span(motion), "1");
+    // Captures settle every transition unless CHEZUI_CAPTURE_MS asks for a frame partway through.
+    const capture_ms: ?u64 = if (s.SDL_getenv("CHEZUI_CAPTURE_MS")) |value| try std.fmt.parseInt(u64, std.mem.span(value), 10) else null;
+    var virtual_now: u64 = 1000;
+    var capture_ready = false;
+    if (capture) previous = virtual_now;
     while (true) {
         var pw: c_int = 0;
         var ph: c_int = 0;
@@ -2000,7 +2112,8 @@ pub fn main(init: std.process.Init) !void {
         } else null;
         dirty = dirty or hover_row != last_row;
         last_row = hover_row;
-        const now = s.SDL_GetTicks();
+        const now = if (capture) virtual_now else s.SDL_GetTicks();
+        const instant = app.reduced_motion or (capture and capture_ms == null);
         const before = app.hover;
         var animating = app.animate(now - previous);
         if (app.context_hold) |hold| {
@@ -2016,69 +2129,118 @@ pub fn main(init: std.process.Init) !void {
             app.actions_menu.anchor = null;
             app.date_picker.opened = false;
             app.floating.opened = false;
-            app.toast.deadline = null;
+            app.toast.dismiss();
+            app.toast.reveal.set(0);
+            app.hint.reset();
+            app.floating.reveal.set(0);
             app.hint_dismissed = false;
             app.floating_page = app.page;
         }
-        if (capture and app.menuPage() and args.len >= 9 and std.mem.eql(u8, args[8], "open")) {
+        if (capture and !capture_ready and app.menuPage() and args.len >= 9 and std.mem.eql(u8, args[8], "open")) {
             app.focus = .specimen;
             app.actions_menu.open(app.specimen());
         }
-        if (capture and kinds[app.page] == .date_picker and args.len >= 9 and std.mem.eql(u8, args[8], "open")) {
+        if (capture and !capture_ready and kinds[app.page] == .date_picker and args.len >= 9 and std.mem.eql(u8, args[8], "open")) {
             app.focus = .specimen;
             app.date_picker.open();
         }
-        if (capture and app.floatingPage() and args.len >= 9 and std.mem.eql(u8, args[8], "open")) {
+        if (capture and !capture_ready and app.floatingPage() and args.len >= 9 and std.mem.eql(u8, args[8], "open")) {
             app.focus = .specimen;
             app.floating.opened = true;
-            app.toast.show(now);
+            app.hint.open = true;
+            app.toast.show();
         }
-        if (kinds[app.page] == .toast and app.toast.deadline != null) {
-            dirty = app.toast.advance(now) or dirty;
-            animating = animating or app.toast.deadline != null;
+        const window_focused = s.SDL_GetWindowFlags(window) & s.SDL_WINDOW_INPUT_FOCUS != 0;
+        if (app.floatingPage()) {
+            if (app.hint.update(now, app.hintHovered(), app.focus == .specimen and app.keyboard_focus, if (kinds[app.page] == .tooltip) ui.duration.tooltip_delay else ui.duration.preview_open_delay, if (kinds[app.page] == .tooltip) 0 else ui.duration.preview_close_delay)) dirty = true;
+            animating = animating or app.hint.pending != null;
+            const old = app.floating.reveal.value;
+            animating = app.floating.advance(kinds[app.page] != .toast and app.floatVisible(), now - previous, instant) or animating;
+            dirty = dirty or old != app.floating.reveal.value;
+        }
+        if (kinds[app.page] == .toast) {
+            const old = app.toast;
+            // Base UI pauses toast timers while hovered or while the window is in the background.
+            const paused = app.toastRect().contains(app.pointer_x, app.pointer_y) or (!window_focused and !capture);
+            animating = app.toast.advance(now - previous, paused, instant) or animating;
+            dirty = dirty or !std.meta.eql(old, app.toast);
+        }
+        if (kinds[app.page] == .date_picker) {
+            const old = app.date_pop.reveal.value;
+            animating = app.date_pop.advance(app.date_picker.opened, now - previous, instant) or animating;
+            dirty = dirty or old != app.date_pop.reveal.value;
+        }
+        if (kinds[app.page] == .progress and !(capture and capture_ms == null)) {
+            // A simulated export: Coss animates each progress change over 500 ms.
+            if (app.export_next == 0) app.export_next = now + 1400;
+            if (now >= app.export_next) {
+                app.export_target = if (app.export_target >= 1) 0.08 else @min(1, app.export_target + 0.14);
+                app.export_next = now + @as(u64, if (app.export_target >= 1) 2200 else 1400);
+            }
+            const old = app.export_bar.value;
+            _ = app.export_bar.advance(app.export_target, now - previous, ui.duration.progress, instant);
+            dirty = dirty or old != app.export_bar.value;
+            animating = true;
+        }
+        if (kinds[app.page] == .scroll_area) {
+            const old = app.scroll;
+            animating = app.scroll.advance(now - previous, app.specimen().contains(app.pointer_x, app.pointer_y), instant) or animating;
+            dirty = dirty or !std.meta.eql(old.position, app.scroll.position) or !std.meta.eql(old.bar, app.scroll.bar);
+        }
+        if (kinds[app.page] == .sidebar) {
+            const old = app.sidebar.open.value;
+            animating = app.sidebar.advance(now - previous, instant) or animating;
+            dirty = dirty or old != app.sidebar.open.value;
+        }
+        if (kinds[app.page] == .slider) {
+            const old = app.opacity.grip.value;
+            animating = app.opacity.advance(now - previous, instant) or animating;
+            dirty = dirty or old != app.opacity.grip.value;
         }
 
-        if ((kinds[app.page] == .spinner or kinds[app.page] == .skeleton) and !app.reduced_motion and !capture) {
-            const quantum: u64 = if (kinds[app.page] == .spinner) 90 else 60;
-            const tick = now - now % quantum;
+        if ((kinds[app.page] == .spinner or kinds[app.page] == .skeleton) and !app.reduced_motion and !(capture and capture_ms == null)) {
+            const tick = now;
             dirty = dirty or app.loading_tick != tick;
             app.loading_tick = tick;
             animating = true;
         }
         if (app.modalPage()) {
-            const old = app.currentDialog().reveal.value;
-            const moving = app.currentDialog().advance(now - previous, app.reduced_motion or capture);
-            dirty = dirty or old != app.currentDialog().reveal.value;
+            const old_reveal = app.currentDialog().reveal.value;
+            const old_offset = app.drawer.offset.value;
+            const old_size = app.drawer.size.value;
+            const moving = if (kinds[app.page] == .drawer) app.drawer.advance(now - previous, instant) else app.currentDialog().advance(now - previous, instant);
+            dirty = dirty or old_reveal != app.currentDialog().reveal.value or old_offset != app.drawer.offset.value or old_size != app.drawer.size.value;
             animating = animating or moving;
         }
         if (kinds[app.page] == .select or app.suggestionPage()) {
             const picker = if (app.suggestionPage()) &app.suggestions().picker else &app.preview_scale;
             const old = picker.reveal.value;
-            const moving = picker.reveal.advance(if (picker.opened) 1 else 0, now - previous, 120, app.reduced_motion or capture);
+            // Coss select and combobox popups appear and disappear without transitions.
+            const moving = picker.reveal.advance(if (picker.opened) 1 else 0, now - previous, 0, instant);
             animating = animating or moving;
             dirty = dirty or old != picker.reveal.value;
         }
         if (kinds[app.page] == .checkbox) {
             const old = app.checkbox.stroke.value;
-            const moving = app.checkbox.advance(now - previous, app.reduced_motion or capture);
+            const moving = app.checkbox.advance(now - previous, instant);
             animating = animating or moving;
             dirty = dirty or old != app.checkbox.stroke.value;
         }
         if (kinds[app.page] == .checkbox_group) for (app.overlays.options) |*option| {
             const old = option.stroke.value;
-            const moving = option.stroke.advance(if (option.checked) 1 else 0, now - previous, 185, app.reduced_motion or capture);
+            const moving = option.stroke.advance(if (option.checked) 1 else 0, now - previous, 185, instant);
             animating = animating or moving;
             dirty = dirty or old != option.stroke.value;
         };
         if (kinds[app.page] == .switch_control) {
-            const old = app.toggle.position.value;
-            const moving = app.toggle.advance(now - previous, app.reduced_motion or capture);
+            const old = app.toggle;
+            const moving = app.toggle.advance(now - previous, instant);
             animating = animating or moving;
-            dirty = dirty or old != app.toggle.position.value;
+            dirty = dirty or !std.meta.eql(old, app.toggle);
         }
         if (kinds[app.page] == .tabs) {
             const old = app.tabs.indicator.value;
-            const moving = app.tabs.advance(now - previous, app.reduced_motion or capture);
+            const moving = app.tabs.advance(now - previous, instant);
             dirty = dirty or old != app.tabs.indicator.value;
             animating = animating or moving;
         }
@@ -2086,7 +2248,7 @@ pub fn main(init: std.process.Init) !void {
             const sections_list: []ui.Collapsible = if (kinds[app.page] == .accordion) &app.export_sections else &app.clip_details;
             for (sections_list) |*section| {
                 const old = section.reveal.value;
-                const moving = section.advance(now - previous, app.reduced_motion or capture);
+                const moving = section.advance(now - previous, instant);
                 animating = animating or moving;
                 dirty = dirty or old != section.reveal.value;
             }
@@ -2096,6 +2258,12 @@ pub fn main(init: std.process.Init) !void {
         const present = dirty and (capture or last_present == 0 or now - last_present >= 16);
         if (present) app.draw(canvas);
         if (capture) {
+            capture_ready = true;
+            if (capture_ms) |ms| if (virtual_now - 1000 < ms) {
+                virtual_now += 16;
+                continue;
+            };
+            app.draw(canvas);
             const frame = s.SDL_RenderReadPixels(renderer, null) orelse return sdlError();
             defer s.SDL_DestroySurface(frame);
             if (!s.SDL_SavePNG(frame, args[2].ptr)) return sdlError();
@@ -2213,7 +2381,7 @@ pub fn main(init: std.process.Init) !void {
                 app.held_open = false;
                 app.scroll.grab = null;
                 app.drawer.drag_start = null;
-                app.drawer.displacement = 0;
+                app.toggle.press(false);
                 app.suggestions().cancel();
                 app.browsing_suggestions = false;
                 app.preview_scale.cancel();
@@ -2237,7 +2405,12 @@ pub fn main(init: std.process.Init) !void {
                 const y: i32 = @intFromFloat(event.button.y);
                 if (app.specimen().contains(x, y)) app.context_hold = .{ .x = x, .y = y, .deadline = s.SDL_GetTicks() + 500 };
             } else if (event.button.button == s.SDL_BUTTON_LEFT and app.currentDialog().opened and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
-                if (kinds[app.page] == .drawer and event.button.y < @as(f32, @floatFromInt(app.modalBounds().y + 18)) and event.button.y >= @as(f32, @floatFromInt(app.modalBounds().y))) {
+                const press_x: i32 = @intFromFloat(event.button.x);
+                const press_y: i32 = @intFromFloat(event.button.y);
+                const on_control = for (0..2) |i| {
+                    if (app.dialogControl(i).contains(press_x, press_y)) break true;
+                } else false;
+                if (kinds[app.page] == .drawer and app.modalBounds().contains(press_x, press_y) and !on_control) {
                     app.drawer.begin(@intFromFloat(event.button.y));
                     _ = s.SDL_CaptureMouse(true);
                 }
@@ -2268,6 +2441,8 @@ pub fn main(init: std.process.Init) !void {
                     app.focus = .specimen;
                     _ = s.SDL_CaptureMouse(true);
                 }
+            } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .switch_control and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
+                if (app.specimen().contains(@intFromFloat(event.button.x), @intFromFloat(event.button.y))) app.toggle.press(true);
             } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .slider and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
                 if (app.opacity.begin(app.specimen(), @intFromFloat(event.button.x), @intFromFloat(event.button.y))) {
                     app.focus = .specimen;
@@ -2275,6 +2450,7 @@ pub fn main(init: std.process.Init) !void {
                 }
             },
             s.SDL_EVENT_MOUSE_BUTTON_UP => if (event.button.button == s.SDL_BUTTON_LEFT) {
+                app.toggle.press(false);
                 app.context_hold = null;
                 if (app.held_open) {
                     app.held_open = false;

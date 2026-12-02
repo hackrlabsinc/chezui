@@ -21,7 +21,7 @@ pub const Menu = struct {
     }
     pub fn draw(self: Menu, c: anytype, v: ui.Rect, t: ui.Theme) void {
         if (self.anchor == null) return;
-        (ui.Popover{}).draw(c, self.bounds(v), t);
+        ui.Popover.panel(c, self.bounds(v), t);
         for (self.labels, 0..) |label, i| {
             const box = self.row(v, i);
             if (i == self.active) c.rounded(box, 5, t.raised);

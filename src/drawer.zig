@@ -2,13 +2,25 @@ const ui = @import("root.zig");
 
 /// Bottom sheet with two snap points. Drag its handle down past the lower
 /// snap point to dismiss, or use the host's keyboard close action.
+/// Bottom sheet with two snap points. Drag its handle up to expand, or down
+/// past the lower snap point to dismiss; the host's keyboard close action also works.
+/// Motion follows Coss: 450 ms `cubic-bezier(.32,.72,0,1)`, and a swipe that
+/// dismisses finishes faster the harder it was thrown.
 pub const Drawer = struct {
     dialog: ui.Dialog,
     expanded: bool = false,
     drag_start: ?i32 = null,
-    displacement: i32 = 0,
+    /// Vertical offset from the snap point, following the pointer and then settling.
+    offset: ui.Transition = .{ .ease = ui.Ease.drawer },
+    size: ui.Transition = .{ .ease = ui.Ease.drawer },
     parent: ?*Drawer = null,
     child: ?*Drawer = null,
+    last_y: i32 = 0,
+    velocity: f32 = 0,
+
+    pub fn init(title: [:0]const u8) Drawer {
+        return .{ .dialog = .{ .title = title, .enter_scale = 1, .fade = false, .duration_ms = ui.duration.drawer, .reveal = .{ .ease = ui.Ease.drawer } } };
+    }
 
     /// Route input to the top drawer while leaving ancestor surfaces visible.
     pub fn top(self: *Drawer) *Drawer {
@@ -27,25 +39,61 @@ pub const Drawer = struct {
         self.parent = null;
         self.dialog.close();
     }
+    /// How far the panel extends below the window edge.
+    pub const overhang = 16;
     pub fn bounds(self: Drawer, v: ui.Rect) ui.Rect {
-        const h = if (self.expanded) @divTrunc(v.h * 3, 4) else @min(250, @divTrunc(v.h, 2));
-        const y = v.y + v.h - @as(i32, @intFromFloat(@as(f32, @floatFromInt(h)) * self.dialog.reveal.value)) + self.displacement;
-        return .{ .x = v.x, .y = y, .w = v.w, .h = @max(1, v.y + v.h - y) };
+        const low: f32 = @floatFromInt(@min(250, @divTrunc(v.h, 2)));
+        const high: f32 = @floatFromInt(@divTrunc(v.h * 3, 4));
+        const h = low + (high - low) * self.size.value;
+        const y = @as(f32, @floatFromInt(v.y + v.h)) - h * self.dialog.reveal.value + self.offset.value;
+        // The panel keeps its full height while sliding, so its contents travel with it,
+        // and extends past the window so only its top corners are rounded.
+        return .{ .x = v.x, .y = @intFromFloat(@round(y)), .w = v.w, .h = @as(i32, @intFromFloat(@round(h))) + overhang };
     }
     pub fn begin(self: *Drawer, y: i32) void {
-        self.drag_start = y;
-        self.displacement = 0;
+        self.drag_start = y - @as(i32, @intFromFloat(@round(self.offset.value)));
+        self.last_y = y;
+        self.velocity = 0;
     }
     pub fn move(self: *Drawer, y: i32) void {
-        if (self.drag_start) |start| self.displacement = std.math.clamp(y - start, -120, 180);
+        const start = self.drag_start orelse return;
+        // Resist dragging above the expanded snap point.
+        var d: f32 = @floatFromInt(y - start);
+        if (d < -120) d = -120 + (d + 120) * 0.2;
+        self.offset.set(@min(d, 400));
+        self.velocity = self.velocity * 0.6 + @as(f32, @floatFromInt(y - self.last_y)) * 0.4;
+        self.last_y = y;
     }
     pub fn release(self: *Drawer) void {
         if (self.drag_start == null) return;
-        if (self.displacement < -35) self.expanded = true else if (self.displacement > 45) {
-            if (self.expanded) self.expanded = false else self.close();
-        }
         self.drag_start = null;
-        self.displacement = 0;
+        const d = self.offset.value;
+        const flung = self.velocity > 12;
+        if (d < -35 or self.velocity < -12) {
+            self.expanded = true;
+        } else if (d > 45 or flung) {
+            if (self.expanded) self.expanded = false else {
+                // Faster throws finish sooner: Coss scales the exit by swipe strength.
+                const strength = std.math.clamp(1 - self.velocity / 60, 0.35, 1);
+                self.dialog.duration_ms = @intFromFloat(400 * strength);
+                self.close();
+            }
+        }
+    }
+    pub fn advance(self: *Drawer, dt: u64, reduced: bool) bool {
+        var moving = self.dialog.advance(dt, reduced);
+        if (self.drag_start == null) {
+            if (self.dialog.opened) {
+                moving = self.offset.advance(0, dt, ui.duration.drawer, reduced) or moving;
+            } else if (self.dialog.reveal.value == 0) {
+                self.offset.set(0);
+                self.size.set(0);
+                self.expanded = false;
+                self.dialog.duration_ms = ui.duration.drawer;
+            }
+        }
+        moving = self.size.advance(if (self.expanded) 1 else 0, dt, ui.duration.drawer, reduced) or moving;
+        return moving;
     }
 };
 const std = @import("std");

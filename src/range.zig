@@ -28,6 +28,11 @@ pub const Slider = struct {
     step: f64 = 1,
     disabled: bool = false,
     dragging: bool = false,
+    grip: ui.Transition = .{},
+
+    pub fn advance(self: *Slider, dt: u64, reduced: bool) bool {
+        return self.grip.advance(if (self.dragging) 1 else 0, dt, ui.duration.popup, reduced);
+    }
 
     pub fn set(self: *Slider, value: f64) void {
         if (self.disabled or !std.math.isFinite(value) or self.range.max <= self.range.min) return;
@@ -56,10 +61,13 @@ pub const Slider = struct {
         const track = ui.Rect{ .x = r.x + 10, .y = r.y + @divTrunc(r.h, 2) - 3, .w = @max(1, r.w - 20), .h = 6 };
         (Meter{ .label = self.label, .range = self.range }).draw(c, track, t);
         const offset: i32 = @intFromFloat(@round(self.range.fraction() * @as(f64, @floatFromInt(track.w))));
-        const knob = ui.Rect{ .x = track.x + offset - 9, .y = track.y - 6, .w = 18, .h = 18 };
-        if (focused) c.pill(.{ .x = knob.x - 3, .y = knob.y - 3, .w = 24, .h = 24 }, t.accent);
-        c.shadow(knob, 9, 2, 1, t);
+        const size: i32 = 18 + @as(i32, @intFromFloat(@round(3.6 * self.grip.value)));
+        const half = @divTrunc(size, 2);
+        const cy = track.y + 3;
+        const knob = ui.Rect{ .x = track.x + offset - half, .y = cy - half, .w = size, .h = size };
+        if (focused) c.pill(.{ .x = knob.x - 3, .y = knob.y - 3, .w = size + 6, .h = size + 6 }, t.accent);
+        c.shadow(knob, half, 2, 1, t);
         c.pill(knob, if (self.disabled) t.muted else t.ink);
-        c.pill(.{ .x = knob.x + 2, .y = knob.y + 2, .w = 14, .h = 14 }, t.panel);
+        c.pill(.{ .x = knob.x + 2, .y = knob.y + 2, .w = size - 4, .h = size - 4 }, t.panel);
     }
 };

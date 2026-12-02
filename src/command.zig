@@ -6,7 +6,7 @@ pub fn Command(comptime capacity: usize) type {
         dialog: ui.Dialog,
         query: ui.Autocomplete(capacity, 128),
         pub fn init(name: [:0]const u8, actions: []const ui.Select.Option) !Self {
-            return .{ .dialog = .{ .title = name }, .query = try ui.Autocomplete(capacity, 128).init("Search commands", actions, "") };
+            return .{ .dialog = .{ .title = name, .origin_top = true }, .query = try ui.Autocomplete(capacity, 128).init("Search commands", actions, "") };
         }
         pub fn open(self: *Self) void {
             self.query.control.cancel();

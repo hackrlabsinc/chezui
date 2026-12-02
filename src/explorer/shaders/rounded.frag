@@ -27,6 +27,23 @@ void main() {
         if (travel > first) distance = min(distance,segmentDistance(p,b,mix(b,c,(travel-first)/second)));
         distance -= min(size.x,size.y)*.049;
     }
+    if (shape.radii.w >= 1.0) {
+        // Ring segment with round caps covering 80% of a turn; fract(w) is the start rotation.
+        const float tau = 6.28318530718;
+        vec2 size = shape.bounds.zw;
+        float ring = min(size.x, size.y) * 0.375;
+        float thickness = min(size.x, size.y) * 0.0833;
+        float start = fract(shape.radii.w - 1.0) * tau;
+        float sweep = 0.8 * tau;
+        float angle = mod(atan(local.y, local.x) - start, tau);
+        if (angle <= sweep) {
+            distance = abs(length(local) - ring) - thickness;
+        } else {
+            vec2 a = ring * vec2(cos(start), sin(start));
+            vec2 b = ring * vec2(cos(start + sweep), sin(start + sweep));
+            distance = min(length(local - a), length(local - b)) - thickness;
+        }
+    }
     float width = max(fwidth(distance), 1.0);
     float coverage = clamp(0.5 - distance / width, 0.0, 1.0);
     if (shape.radii.y > 0.0) {
