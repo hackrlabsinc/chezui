@@ -696,3 +696,21 @@ assert selection(text) == dragged and find(window, "Command palette"), "release 
 subprocess.run(["xdotool", "key", "Escape"], check=True)
 wait(lambda: not find(window, "Command palette"), "Escape closes the palette")
 print("Command palette: double-click and drag select in the search field; release ends the drag")
+
+def focused_day(grid):
+    return next((day.name for day in grid if state(day, spi.STATE_FOCUSED)), None)
+
+
+# The grid's top-left corner is (260, 204); day rows start 76 px down, in 36 px cells.
+grid = specimen("Calendar", "Review calendar", spi.ROLE_GROUPING)
+keys("Tab")
+start = wait(lambda: focused_day(grid), "a day takes focus")
+keys("Home")
+wait(lambda: focused_day(grid) == "2026-11-29", "Home moves to the start of the week, across months")
+keys("End")
+wait(lambda: focused_day(grid) == "2026-12-05", "End moves to the end of the week")
+keys("shift+Next")
+wait(lambda: focused_day(grid) == "2027-12-05", "Shift+Page Down moves a year")
+subprocess.run(["xdotool", "mousemove", "--window", wid, "278", "298", "click", "1"], check=True)
+wait(lambda: find(grid, "2027-11-28") and state(find(grid, "2027-11-28"), spi.STATE_CHECKED), "clicking a day from the previous month selects it and shows that month")
+print(f"Calendar: focus starts on {start}; Home and End reach week edges, Shift+Page Down moves a year; clicking an outside day selects it and changes month")

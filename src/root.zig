@@ -437,6 +437,10 @@ pub const Tooltip = @import("floating.zig").Tooltip;
 pub const Toast = @import("floating.zig").Toast;
 
 pub const Calendar = @import("calendar.zig").Calendar;
+pub const Date = @import("calendar.zig").Date;
+test {
+    _ = @import("calendar.zig");
+}
 pub const DatePicker = @import("calendar.zig").DatePicker;
 
 pub const Menu = @import("menu.zig").Menu;

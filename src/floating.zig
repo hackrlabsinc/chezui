@@ -47,12 +47,17 @@ pub const Popover = struct {
     pub fn advance(self: *Popover, visible: bool, dt: u64, reduced: bool) bool {
         return self.reveal.advance(if (visible) 1 else 0, dt, ui.duration.popup, reduced);
     }
-    pub fn bounds(_: Popover, trigger: ui.Rect, viewport: ui.Rect, width: i32, height: i32) ui.Rect {
+    pub fn bounds(self: Popover, trigger: ui.Rect, viewport: ui.Rect, width: i32, height: i32) ui.Rect {
+        return self.aligned(trigger, viewport, width, height, .end);
+    }
+    /// Places the popup below the trigger, or above when there is no room, aligned to its start or end edge.
+    pub fn aligned(_: Popover, trigger: ui.Rect, viewport: ui.Rect, width: i32, height: i32, alignment: enum { start, end }) ui.Rect {
         const w = @min(width, viewport.w - 16);
         const h = @min(height, viewport.h - 16);
         const below = trigger.y + trigger.h + h + 6 <= viewport.y + viewport.h - 8;
+        const x = if (alignment == .start) trigger.x else trigger.x + trigger.w - w;
         return .{
-            .x = std.math.clamp(trigger.x + trigger.w - w, viewport.x + 8, viewport.x + viewport.w - w - 8),
+            .x = std.math.clamp(x, viewport.x + 8, viewport.x + viewport.w - w - 8),
             .y = if (below) trigger.y + trigger.h + 6 else @max(viewport.y + 8, trigger.y - h - 6),
             .w = w,
             .h = h,

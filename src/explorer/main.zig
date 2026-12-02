@@ -193,6 +193,10 @@ const Canvas = struct {
         _ = s.TTF_DrawRendererText(text_obj, @round(p[0] * c.density - ox), @round(p[1] * c.density - oy));
     }
 
+    pub fn centerSized(c: Canvas, r: Rect, label: [:0]const u8, rgb: u24, size: f32) void {
+        c.typeAt(r.x + @divFloor(r.w, 2), r.y + @divFloor(r.h, 2), label, rgb, size, true);
+    }
+
     pub fn center(c: Canvas, r: Rect, label: [:0]const u8, rgb: u24) void {
         c.typeAt(r.x + @divFloor(r.w, 2), r.y + @divFloor(r.h, 2), label, rgb, 14, true);
     }
@@ -244,6 +248,8 @@ const CommandLayout = struct {
     }
 };
 
+const demo_today = ui.Date{ .year = 2026, .month = 11, .day = 26 };
+
 const App = struct {
     page: usize = 1,
     width: i32 = 960,
@@ -268,8 +274,11 @@ const App = struct {
     context_hold: ?struct { x: i32, y: i32, deadline: u64 } = null,
     held_open: bool = false,
     applied_action: [:0]const u8 = "Timeline actions",
-    calendar: ui.Calendar = .{ .cursor = .{ .year = 2026, .month = 11, .day = 26 } },
-    date_picker: ui.DatePicker = .{ .calendar = .{ .cursor = .{ .year = 2026, .month = 11, .day = 26 } } },
+    // A fixed "today" keeps the explorer and its captures deterministic.
+    calendar: ui.Calendar = .{ .cursor = demo_today, .today = demo_today },
+    date_picker: ui.DatePicker = .{ .calendar = .{ .cursor = demo_today, .today = demo_today } },
+    date_hover: ?ui.Date = null,
+    date_name: [40]u8 = undefined,
     floating_page: ?usize = null,
     floating: ui.Popover = .{},
     tip: ui.Tooltip = .{ .text = "Zoom to fit the sequence" },
@@ -409,8 +418,16 @@ const App = struct {
     fn dateGrid(a: *App) *ui.Calendar {
         return if (kinds[a.page] == .calendar) &a.calendar else &a.date_picker.calendar;
     }
+    /// The date picker's popover panel, aligned to the trigger's start edge as in Coss.
+    fn datePopover(a: *App) Rect {
+        const size = a.date_picker.popupSize();
+        return a.date_pop.aligned(a.specimen(), a.viewport(), size[0], size[1], .start);
+    }
+    /// The calendar grid: the specimen itself, or the popover inset by 8 px.
     fn dateBounds(a: *App) Rect {
-        return if (kinds[a.page] == .calendar) a.specimen() else a.floating.bounds(a.specimen(), a.viewport(), 296, 246);
+        if (kinds[a.page] == .calendar) return a.specimen();
+        const p = a.datePopover();
+        return .{ .x = p.x + 8, .y = p.y + 8, .w = p.w - 16, .h = p.h - 16 };
     }
     fn dateCommit(a: *App) void {
         if (kinds[a.page] == .calendar) a.calendar.select() else a.date_picker.commit();
@@ -626,7 +643,11 @@ const App = struct {
     }
     fn specimen(a: App) Rect {
         if (kinds[a.page] == .sidebar or kinds[a.page] == .scroll_area or kinds[a.page] == .table) return .{ .x = 256, .y = 200, .w = @min(if (kinds[a.page] == .table) @as(i32, 480) else 240, a.width - 280), .h = 128 };
-        if (kinds[a.page] == .calendar) return .{ .x = 256, .y = 200, .w = @min(324, a.width - 280), .h = 246 };
+        if (kinds[a.page] == .calendar) {
+            // The grid grows and shrinks with the month's weeks, as Coss's does.
+            const size = ui.Calendar.size(a.calendar.weeks());
+            return .{ .x = 260, .y = 204, .w = size[0], .h = size[1] };
+        }
         if (a.containerPage()) return .{ .x = 256, .y = 200, .w = @min(576, a.width - 296), .h = 100 };
         if (kinds[a.page] == .alert) return .{ .x = 256, .y = 200, .w = @min(576, a.width - 296), .h = 76 };
         if (kinds[a.page] == .form) return .{ .x = 260, .y = 206, .w = @min(564, a.width - 308), .h = a.preset.height() };
@@ -643,7 +664,8 @@ const App = struct {
         if (a.choicePage()) return .{ .x = 252, .y = 232, .w = @min(576, a.width - 288), .h = 132 };
         const w: i32 = switch (kinds[a.page]) {
             .toast, .tooltip, .popover, .preview_card => 128,
-            .menu, .context_menu, .date_picker => 144,
+            .date_picker => 240,
+            .menu, .context_menu => 144,
             .sidebar, .scroll_area, .table, .calendar => unreachable,
             .kbd => 82,
             .avatar => 36,
@@ -726,7 +748,7 @@ const App = struct {
         c.text(240, 22, "Component explorer", theme.muted);
         c.typeAt(240, 85, kinds[a.page].title(), theme.ink, 32, false);
         c.text(240, 154, "Preview", theme.muted);
-        const surface = Rect{ .x = 240, .y = 184, .w = @min(608, a.width - 264), .h = if (kinds[a.page] == .sidebar or kinds[a.page] == .scroll_area or kinds[a.page] == .table) 160 else if (kinds[a.page] == .calendar) 278 else if (a.containerPage()) 132 else if (kinds[a.page] == .alert) 108 else if (kinds[a.page] == .form) a.preset.height() + 44 else if (kinds[a.page] == .fieldset) a.credits.height() + 44 else if (kinds[a.page] == .field) 148 else if (a.textPage()) a.specimen().h + 70 else if (kinds[a.page] == .tabs) 170 else if (a.disclosurePage()) a.disclosureHeight() + 44 else if (a.choicePage()) 192 else if (a.rangePage()) 128 else 80 };
+        const surface = Rect{ .x = 240, .y = 184, .w = @min(608, a.width - 264), .h = if (kinds[a.page] == .sidebar or kinds[a.page] == .scroll_area or kinds[a.page] == .table) 160 else if (kinds[a.page] == .calendar) a.specimen().h + 40 else if (a.containerPage()) 132 else if (kinds[a.page] == .alert) 108 else if (kinds[a.page] == .form) a.preset.height() + 44 else if (kinds[a.page] == .fieldset) a.credits.height() + 44 else if (kinds[a.page] == .field) 148 else if (a.textPage()) a.specimen().h + 70 else if (kinds[a.page] == .tabs) 170 else if (a.disclosurePage()) a.disclosureHeight() + 44 else if (a.choicePage()) 192 else if (a.rangePage()) 128 else 80 };
         if (theme.relief) c.shadow(surface, 12, 4, 3, theme);
         c.rounded(surface, 12, theme.panel);
         if (kinds[a.page] != .table and kinds[a.page] != .scroll_area and kinds[a.page] != .sidebar and kinds[a.page] != .calendar and !a.containerPage() and kinds[a.page] != .alert and !a.textPage() and !a.disclosurePage() and kinds[a.page] != .tabs and kinds[a.page] != .fieldset and kinds[a.page] != .form) c.text(260, 214, switch (kinds[a.page]) {
@@ -819,12 +841,8 @@ const App = struct {
                 if (a.focus == .specimen and a.keyboard_focus) c.rounded(.{ .x = r.x - 2, .y = r.y - 2, .w = r.w + 4, .h = r.h + 4 }, 10, theme.ring);
                 a.scroll.draw(c, r, theme);
             },
-            .calendar => a.calendar.draw(c, a.specimen(), theme, a.focus == .specimen),
-            .date_picker => {
-                var buf: [32]u8 = undefined;
-                const label = if (a.date_picker.calendar.selected) |d| d.format(&buf) else "Choose date";
-                (ui.Button{ .label = label }).draw(c, a.specimen(), theme, a.focus == .specimen and !a.date_picker.opened);
-            },
+            .calendar => a.calendar.draw(c, a.specimen(), theme, a.focus == .specimen and a.keyboard_focus, a.date_hover),
+            .date_picker => a.date_picker.drawTrigger(c, a.specimen(), theme, a.focus == .specimen and a.keyboard_focus and !a.date_picker.opened, a.hover[0]),
             .kbd => a.shortcut.draw(c, a.specimen(), theme),
             .avatar => a.avatar.draw(c, a.specimen(), theme),
             .separator => (ui.Separator{}).draw(c, a.specimen(), theme),
@@ -930,9 +948,8 @@ const App = struct {
             a.preview_scale.drawPopup(popup_canvas, a.preview_scale.popup(a.specimen(), a.height - 8), theme);
         }
         if (kinds[a.page] == .date_picker and a.date_pop.reveal.value > 0) {
-            const r = a.dateBounds();
-            const pc = a.date_pop.draw(c, a.specimen(), r, theme);
-            a.date_picker.calendar.draw(pc, r, theme, true);
+            const pc = a.date_pop.draw(c, a.specimen(), a.datePopover(), theme);
+            a.date_picker.calendar.draw(pc, a.dateBounds(), theme, a.keyboard_focus, a.date_hover);
         }
         if (a.menuPage()) a.actions_menu.draw(c, a.viewport(), theme);
         if (a.floatingPage() and kinds[a.page] != .toast and a.floating.reveal.value > 0) {
@@ -1033,9 +1050,10 @@ const App = struct {
                 a.focus = .specimen;
                 return;
             };
-            if (a.dateGrid().hit(a.dateBounds(), x, y)) |day| {
+            if (a.dateGrid().hit(a.dateBounds(), x, y)) |date| {
                 a.focus = .specimen;
-                a.dateGrid().cursor.day = day;
+                a.keyboard_focus = false;
+                a.dateGrid().cursor = date;
                 a.dateCommit();
                 return;
             }
@@ -1214,14 +1232,16 @@ const App = struct {
             }
         }
         if (a.focus == .specimen and a.datePage() and (kinds[a.page] == .calendar or a.date_picker.opened)) {
-            const cursor = &a.dateGrid().cursor;
+            const grid = a.dateGrid();
             switch (code) {
-                s.SDLK_LEFT => cursor.shift(-1),
-                s.SDLK_RIGHT => cursor.shift(1),
-                s.SDLK_UP => cursor.shift(-7),
-                s.SDLK_DOWN => cursor.shift(7),
-                s.SDLK_PAGEUP => cursor.shiftMonth(-1),
-                s.SDLK_PAGEDOWN => cursor.shiftMonth(1),
+                s.SDLK_LEFT => grid.key(.left, shift),
+                s.SDLK_RIGHT => grid.key(.right, shift),
+                s.SDLK_UP => grid.key(.up, shift),
+                s.SDLK_DOWN => grid.key(.down, shift),
+                s.SDLK_PAGEUP => grid.key(.page_up, shift),
+                s.SDLK_PAGEDOWN => grid.key(.page_down, shift),
+                s.SDLK_HOME => grid.key(.home, shift),
+                s.SDLK_END => grid.key(.end, shift),
                 s.SDLK_SPACE, s.SDLK_RETURN => a.dateCommit(),
                 s.SDLK_TAB, s.SDLK_ESCAPE => a.date_picker.opened = false,
                 else => {},
@@ -1745,7 +1765,7 @@ const ExplorerAccess = struct {
                 else => unreachable,
             }, .role = if (kinds[app.page] == .toolbar) .toolbar else .group, .disabled = false, .focused = false },
             .calendar => .{ .role = .group, .name = "Review calendar", .disabled = false, .focused = false },
-            .date_picker => (ui.Button{ .label = "Choose date" }).node(focused and !app.date_picker.opened),
+            .date_picker => (ui.Button{ .label = app.date_picker.label(&app.date_name) }).node(focused and !app.date_picker.opened),
             .menu, .context_menu => app.menuTrigger().node(focused and app.actions_menu.anchor == null),
             .table => .{ .name = "Clip inventory", .role = .table, .disabled = false, .focused = false },
             .scroll_area => .{ .name = "Scenes", .role = .scroll_area, .disabled = false, .focused = focused },
@@ -2192,6 +2212,9 @@ pub fn main(init: std.process.Init) !void {
             app.focus = .specimen;
             app.field.edge(true, false, true);
             app.field.step(false, true, true);
+            app.calendar.selected = .{ .year = 2026, .month = 11, .day = 13 };
+            app.date_picker.calendar.selected = app.calendar.selected;
+            app.keyboard_focus = true;
             // From "on" in the first line to "the" in the second, crossing the line break.
             app.notes.anchor = 5;
             app.notes.caret = 33;
@@ -2257,6 +2280,13 @@ pub fn main(init: std.process.Init) !void {
             const box = app.specimen();
             app.pointer_x = box.x + 15;
             app.pointer_y = box.y + box.h - 15;
+            if (app.datePage()) {
+                // Rest on the second week's Wednesday.
+                const grid = app.dateBounds();
+                app.pointer_x = grid.x + 3 * ui.Calendar.cell + 18;
+                app.pointer_y = grid.y + 3 * ui.Calendar.cell + 4 + 18;
+                app.date_hover = app.dateGrid().hit(grid, app.pointer_x, app.pointer_y);
+            }
             app.reduced_motion = true;
         }
         const clickable = app.pointer(app.pointer_x, app.pointer_y);
@@ -2521,6 +2551,12 @@ pub fn main(init: std.process.Init) !void {
                     dirty = dirty or i != app.preview_scale.active;
                     app.preview_scale.active = i;
                 };
+                if (app.datePage()) {
+                    const shown = kinds[app.page] == .calendar or app.date_picker.opened;
+                    const over = if (shown) app.dateGrid().hit(app.dateBounds(), app.pointer_x, app.pointer_y) else null;
+                    dirty = dirty or !std.meta.eql(over, app.date_hover);
+                    app.date_hover = over;
+                }
                 // Hovering a suggestion highlights it as the arrow keys do, so Enter accepts it.
                 if (app.suggestionPage()) if (app.suggestions().view().hit(app.suggestions().popup(app.specimen(), app.height - 8), app.pointer_x, app.pointer_y)) |i| {
                     dirty = dirty or i != app.suggestions().cursor or !app.browsing_suggestions;
@@ -2534,6 +2570,7 @@ pub fn main(init: std.process.Init) !void {
                 }
             },
             s.SDL_EVENT_WINDOW_MOUSE_LEAVE => {
+                app.date_hover = null;
                 const visible = app.floatVisible();
                 _ = app.pointer(-1, -1);
                 dirty = dirty or visible != app.floatVisible();
@@ -2574,7 +2611,7 @@ pub fn main(init: std.process.Init) !void {
             } and kinds[app.page] == .textarea and (event.key.key == s.SDLK_UP or event.key.key == s.SDLK_DOWN)) {
                 app.keyboard_focus = true;
                 app.notes.vertical(canvas, app.specimen().w - 28, event.key.key == s.SDLK_DOWN, event.key.mod & s.SDL_KMOD_SHIFT != 0);
-            } else if (!event.key.repeat or ((app.textPage() or kinds[app.page] == .slider) and app.focus == .specimen and event.key.key != s.SDLK_TAB)) app.key(event.key.key, event.key.mod & s.SDL_KMOD_SHIFT != 0),
+            } else if (!event.key.repeat or ((app.textPage() or app.datePage() or kinds[app.page] == .slider) and app.focus == .specimen and event.key.key != s.SDLK_TAB)) app.key(event.key.key, event.key.mod & s.SDL_KMOD_SHIFT != 0),
             s.SDL_EVENT_KEY_UP => app.keyUp(event.key.key),
             s.SDL_EVENT_WINDOW_FOCUS_LOST => {
                 app.pressed_modal = null;
