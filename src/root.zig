@@ -444,6 +444,7 @@ pub const OtpField = @import("otp.zig").OtpField;
 pub const Popover = @import("floating.zig").Popover;
 pub const ListBox = @import("list_box.zig").ListBox;
 pub const PropertyList = @import("list_box.zig").PropertyList;
+pub const fitText = @import("list_box.zig").fitText;
 test {
     _ = @import("list_box.zig");
 }

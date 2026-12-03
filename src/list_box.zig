@@ -117,6 +117,21 @@ pub const ListBox = struct {
     }
 };
 
+/// `text`, shortened with a trailing ellipsis to fit `width`. Never splits a UTF-8 sequence.
+pub fn fitText(c: anytype, text: []const u8, width: i32, buffer: []u8) []const u8 {
+    if (c.measure(text) <= width) return text;
+    const ellipsis = "…";
+    var end = @min(text.len - 1, buffer.len - ellipsis.len);
+    while (end > 0) {
+        while (end > 0 and text[end] & 0xc0 == 0x80) end -= 1;
+        @memcpy(buffer[0..end], text[0..end]);
+        @memcpy(buffer[end..][0..ellipsis.len], ellipsis);
+        if (c.measure(buffer[0 .. end + ellipsis.len]) <= width) return buffer[0 .. end + ellipsis.len];
+        end -= 1;
+    }
+    return ellipsis;
+}
+
 /// Label and value pairs, such as a clip's properties in an inspector.
 pub const PropertyList = struct {
     pub const Entry = struct { label: [:0]const u8, value: [:0]const u8 };
@@ -136,7 +151,8 @@ pub const PropertyList = struct {
             if (y + self.row_height > r.y + r.h) break;
             if (i > 0) c.fill(.{ .x = r.x, .y = y, .w = r.w, .h = 1 }, ui.blend(t.panel, t.ink, 0.07));
             c.text(r.x, y + @divTrunc(self.row_height, 2) - 10, entry.label, t.muted);
-            c.text(r.x + label_w, y + @divTrunc(self.row_height, 2) - 10, entry.value, t.ink);
+            var buffer: [256]u8 = undefined;
+            c.text(r.x + label_w, y + @divTrunc(self.row_height, 2) - 10, fitText(c, entry.value, r.w - label_w, &buffer), t.ink);
         }
     }
 
@@ -173,4 +189,17 @@ test "hits account for scrolling and wheels clamp to the content" {
     try std.testing.expectEqual(@as(f32, 108), list.scroll.value);
     try std.testing.expectEqual(@as(?usize, 4), list.hit(r, 10, 90));
     try std.testing.expect(list.hit(r, 10, 200) == null);
+}
+
+test "fitted text ends in an ellipsis without splitting characters" {
+    const Measure = struct {
+        // Every byte is one unit wide.
+        fn measure(_: @This(), text: []const u8) i32 {
+            return @intCast(text.len);
+        }
+    };
+    var buffer: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("short", fitText(Measure{}, "short", 10, &buffer));
+    try std.testing.expectEqualStrings("/tmp/op…", fitText(Measure{}, "/tmp/opencode/clips", 10, &buffer));
+    try std.testing.expectEqualStrings("ab…", fitText(Measure{}, "ab×cd", 5, &buffer));
 }
