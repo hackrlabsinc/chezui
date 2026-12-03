@@ -119,6 +119,8 @@ pub const Component = enum {
     toolbar,
     breadcrumb,
     pagination,
+    list_box,
+    property_list,
     card,
     frame,
     empty,
@@ -176,6 +178,8 @@ pub const Component = enum {
             .breadcrumb => "Breadcrumb",
             .pagination => "Pagination",
             .alert => "Alert",
+            .list_box => "List box",
+            .property_list => "Property list",
             .card => "Card",
             .frame => "Frame",
             .empty => "Empty",
@@ -438,6 +442,11 @@ pub const Drawer = @import("drawer.zig").Drawer;
 pub const OtpField = @import("otp.zig").OtpField;
 
 pub const Popover = @import("floating.zig").Popover;
+pub const ListBox = @import("list_box.zig").ListBox;
+pub const PropertyList = @import("list_box.zig").PropertyList;
+test {
+    _ = @import("list_box.zig");
+}
 pub const HoverIntent = @import("floating.zig").HoverIntent;
 test {
     _ = @import("floating.zig");

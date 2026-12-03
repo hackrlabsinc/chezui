@@ -9,6 +9,17 @@ pub const default_font = @embedFile("fonts/Inter.ttf");
 
 pub const Error = error{Sdl};
 
+/// Uploads tightly packed 8-bit RGBA pixels as a linearly filtered texture.
+pub fn texture(renderer: *c.SDL_Renderer, width: i32, height: i32, rgba: []const u8) Error!*c.SDL_Texture {
+    std.debug.assert(rgba.len == @as(usize, @intCast(width * height * 4)));
+    const result = c.SDL_CreateTexture(renderer, c.SDL_PIXELFORMAT_RGBA32, c.SDL_TEXTUREACCESS_STATIC, width, height) orelse return fail();
+    errdefer c.SDL_DestroyTexture(result);
+    if (!c.SDL_UpdateTexture(result, null, rgba.ptr, width * 4)) return fail();
+    _ = c.SDL_SetTextureScaleMode(result, c.SDL_SCALEMODE_LINEAR);
+    _ = c.SDL_SetTextureBlendMode(result, c.SDL_BLENDMODE_BLEND);
+    return result;
+}
+
 /// Logs SDL's last error message.
 pub fn fail() Error {
     std.log.err("SDL: {s}", .{c.SDL_GetError()});

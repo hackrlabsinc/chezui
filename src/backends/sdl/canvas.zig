@@ -119,6 +119,12 @@ pub const Canvas = struct {
         }
     }
 
+    /// Draws a texture stretched to `r`, following the canvas's opacity, transform, and clip.
+    pub fn image(c: Canvas, texture: *s.SDL_Texture, r: Rect) void {
+        _ = s.SDL_SetTextureAlphaModFloat(texture, std.math.clamp(c.opacity, 0, 1));
+        _ = s.SDL_RenderTexture(c.renderer, texture, null, &c.rect(r));
+    }
+
     pub fn rounded(c: Canvas, r: Rect, radius_px: i32, rgb: u24) void {
         const radius: f32 = @as(f32, @floatFromInt(radius_px)) * c.scale;
         const box = c.rect(r);

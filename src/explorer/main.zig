@@ -53,6 +53,36 @@ const CommandLayout = struct {
     }
 };
 
+const clip_names = [_][:0]const u8{ "Interview A", "Interview B", "Wide shot", "Cutaway", "Room tone", "Opening titles", "B-roll street", "Closing card" };
+const clip_lengths = [_][:0]const u8{ "04:32", "03:58", "00:47", "00:12", "00:30", "00:08", "01:16", "00:05" };
+const clip_properties = [_]ui.PropertyList.Entry{
+    .{ .label = "Duration", .value = "00:04:32:00" },
+    .{ .label = "Resolution", .value = "3840 × 2160" },
+    .{ .label = "Frame rate", .value = "24 fps" },
+    .{ .label = "Codec", .value = "H.264" },
+    .{ .label = "Audio", .value = "Stereo, 48 kHz" },
+};
+
+/// Procedural thumbnails: a soft vertical gradient per clip, so the specimen exercises image drawing.
+fn makeThumbnails(renderer: *s.SDL_Renderer, out: []?*s.SDL_Texture) void {
+    const w = 64;
+    const h = 36;
+    var pixels: [w * h * 4]u8 = undefined;
+    for (out, 0..) |*slot, n| {
+        const hue: f32 = @as(f32, @floatFromInt(n)) / @as(f32, @floatFromInt(out.len));
+        for (0..h) |y| for (0..w) |x| {
+            const fy = @as(f32, @floatFromInt(y)) / h;
+            const fx = @as(f32, @floatFromInt(x)) / w;
+            const i = (y * w + x) * 4;
+            pixels[i] = @intFromFloat(60 + 120 * (0.5 + 0.5 * @sin(6.28 * hue)) * (1 - fy * 0.6));
+            pixels[i + 1] = @intFromFloat(60 + 100 * (0.5 + 0.5 * @sin(6.28 * hue + 2.1)) * (1 - fy * 0.5) + 20 * fx);
+            pixels[i + 2] = @intFromFloat(70 + 110 * (0.5 + 0.5 * @sin(6.28 * hue + 4.2)) * (1 - fy * 0.4));
+            pixels[i + 3] = 255;
+        };
+        slot.* = backend.texture(renderer, w, h, &pixels) catch null;
+    }
+}
+
 const demo_today = ui.Date{ .year = 2026, .month = 11, .day = 26 };
 
 const PressTarget = struct {
@@ -88,6 +118,9 @@ const App = struct {
     calendar: ui.Calendar = .{ .cursor = demo_today, .today = demo_today },
     date_picker: ui.DatePicker = .{ .calendar = .{ .cursor = demo_today, .today = demo_today } },
     date_hover: ?ui.Date = null,
+    clips: ui.ListBox = .{ .name = "Clips", .count = clip_names.len, .selected = 0 },
+    clip_hover: ?usize = null,
+    thumbnails: [clip_names.len]?*s.SDL_Texture = @splat(null),
     date_name: [40]u8 = undefined,
     floating_page: ?usize = null,
     floating: ui.Popover = .{},
@@ -460,6 +493,8 @@ const App = struct {
             const size = ui.Calendar.size(a.calendar.weeks());
             return .{ .x = 260, .y = 204, .w = size[0], .h = size[1] };
         }
+        if (kinds[a.page] == .list_box) return .{ .x = 256, .y = 200, .w = @min(400, a.width - 296), .h = 216 };
+        if (kinds[a.page] == .property_list) return .{ .x = 264, .y = 208, .w = @min(380, a.width - 312), .h = (ui.PropertyList{ .entries = &clip_properties }).height() };
         if (a.containerPage()) return .{ .x = 256, .y = 200, .w = @min(576, a.width - 296), .h = 100 };
         if (kinds[a.page] == .alert) return .{ .x = 256, .y = 200, .w = @min(576, a.width - 296), .h = 76 };
         if (kinds[a.page] == .form) return .{ .x = 260, .y = 206, .w = @min(564, a.width - 308), .h = a.preset.height() };
@@ -478,7 +513,7 @@ const App = struct {
             .toast, .tooltip, .popover, .preview_card => 128,
             .date_picker => 240,
             .menu, .context_menu => 144,
-            .sidebar, .scroll_area, .table, .calendar => unreachable,
+            .list_box, .property_list, .sidebar, .scroll_area, .table, .calendar => unreachable,
             .kbd => 82,
             .avatar => 36,
             .spinner => 28,
@@ -499,7 +534,7 @@ const App = struct {
         const h: i32 = switch (kinds[a.page]) {
             .toast, .tooltip, .popover, .preview_card => 38,
             .menu, .context_menu, .date_picker => 38,
-            .sidebar, .scroll_area, .table, .calendar => unreachable,
+            .list_box, .property_list, .sidebar, .scroll_area, .table, .calendar => unreachable,
             .kbd => 30,
             .avatar => 36,
             .spinner => 28,
@@ -560,10 +595,10 @@ const App = struct {
         c.text(240, 22, "Component explorer", theme.muted);
         c.typeAt(240, 85, kinds[a.page].title(), theme.ink, 32, false);
         c.text(240, 154, "Preview", theme.muted);
-        const surface = Rect{ .x = 240, .y = 184, .w = @min(608, a.width - 264), .h = if (kinds[a.page] == .sidebar or kinds[a.page] == .scroll_area or kinds[a.page] == .table) 160 else if (kinds[a.page] == .calendar) a.specimen().h + 40 else if (a.containerPage()) 132 else if (kinds[a.page] == .alert) 108 else if (kinds[a.page] == .form) a.preset.height() + 44 else if (kinds[a.page] == .fieldset) a.credits.height() + 44 else if (kinds[a.page] == .field) 148 else if (a.textPage()) a.specimen().h + 70 else if (kinds[a.page] == .tabs) 170 else if (a.disclosurePage()) a.disclosureHeight() + 44 else if (a.choicePage()) 192 else if (a.rangePage()) 128 else 80 };
+        const surface = Rect{ .x = 240, .y = 184, .w = @min(608, a.width - 264), .h = if (kinds[a.page] == .list_box) 248 else if (kinds[a.page] == .property_list) a.specimen().h + 48 else if (kinds[a.page] == .sidebar or kinds[a.page] == .scroll_area or kinds[a.page] == .table) 160 else if (kinds[a.page] == .calendar) a.specimen().h + 40 else if (a.containerPage()) 132 else if (kinds[a.page] == .alert) 108 else if (kinds[a.page] == .form) a.preset.height() + 44 else if (kinds[a.page] == .fieldset) a.credits.height() + 44 else if (kinds[a.page] == .field) 148 else if (a.textPage()) a.specimen().h + 70 else if (kinds[a.page] == .tabs) 170 else if (a.disclosurePage()) a.disclosureHeight() + 44 else if (a.choicePage()) 192 else if (a.rangePage()) 128 else 80 };
         if (theme.relief) c.shadow(surface, 12, 4, 3, theme);
         c.rounded(surface, 12, theme.panel);
-        if (kinds[a.page] != .table and kinds[a.page] != .scroll_area and kinds[a.page] != .sidebar and kinds[a.page] != .calendar and !a.containerPage() and kinds[a.page] != .alert and !a.textPage() and !a.disclosurePage() and kinds[a.page] != .tabs and kinds[a.page] != .fieldset and kinds[a.page] != .form) c.text(260, 214, switch (kinds[a.page]) {
+        if (kinds[a.page] != .list_box and kinds[a.page] != .property_list and kinds[a.page] != .table and kinds[a.page] != .scroll_area and kinds[a.page] != .sidebar and kinds[a.page] != .calendar and !a.containerPage() and kinds[a.page] != .alert and !a.textPage() and !a.disclosurePage() and kinds[a.page] != .tabs and kinds[a.page] != .fieldset and kinds[a.page] != .form) c.text(260, 214, switch (kinds[a.page]) {
             .form, .fieldset, .field, .input_group, .otp_field, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible => unreachable,
             .switch_control => "Show guides",
             .select => a.preview_scale.name,
@@ -585,7 +620,7 @@ const App = struct {
             .preview_card => "Linked clip",
             .menu, .context_menu => a.applied_action,
             .date_picker => "Review date",
-            .sidebar, .scroll_area, .table, .calendar => unreachable,
+            .list_box, .property_list, .sidebar, .scroll_area, .table, .calendar => unreachable,
             .kbd => "Open command palette",
             .avatar => "Maya Chen",
             .spinner => "Rendering proxy",
@@ -648,6 +683,24 @@ const App = struct {
             .menu, .context_menu => a.menuTrigger().draw(c, a.specimen(), theme, a.focus == .specimen and a.actions_menu.anchor == null),
             .sidebar => a.sidebar.draw(c, a.specimen(), theme, a.focus == .specimen),
             .table => a.table.draw(c, a.specimen(), theme),
+            .list_box => {
+                const r = a.specimen();
+                if (a.focus == .specimen and a.keyboard_focus) c.rounded(.{ .x = r.x - 2, .y = r.y - 2, .w = r.w + 4, .h = r.h + 4 }, 12, theme.ring);
+                c.rounded(r, 10, ui.blend(theme.panel, theme.background, 0.5));
+                const clipped = c.clipTo(r);
+                defer clipped.unclip(c);
+                const range = a.clips.visible(r);
+                for (range[0]..range[1]) |i| {
+                    const item = a.clips.rowRect(r, i);
+                    a.clips.drawRow(clipped, item, theme, a.clips.selected == i, a.focus == .specimen and a.keyboard_focus, a.clip_hover == i);
+                    const thumb = Rect{ .x = item.x + 12, .y = item.y + 8, .w = 64, .h = 36 };
+                    if (a.thumbnails[i]) |texture| clipped.image(texture, thumb) else clipped.rounded(thumb, 4, theme.raised);
+                    clipped.text(thumb.x + thumb.w + 12, item.y + 8, clip_names[i], theme.ink);
+                    clipped.typeAt(thumb.x + thumb.w + 12, item.y + 28, clip_lengths[i], theme.muted, 12, false);
+                }
+                a.clips.drawScrollbar(clipped, r, theme);
+            },
+            .property_list => (ui.PropertyList{ .entries = &clip_properties }).draw(c, a.specimen(), theme),
             .scroll_area => {
                 const r = a.specimen();
                 if (a.focus == .specimen and a.keyboard_focus) c.rounded(.{ .x = r.x - 2, .y = r.y - 2, .w = r.w + 4, .h = r.h + 4 }, 10, theme.ring);
@@ -893,6 +946,7 @@ const App = struct {
             .sidebar => for (0..a.sidebar.count()) |i| {
                 if (a.sidebar.row(r, i).contains(x, y)) break i;
             } else null,
+            .list_box => a.clips.hit(r, x, y),
             .input_group => if (a.filter.actionRect(r).contains(x, y)) 1 else if (r.contains(x, y)) 0 else null,
             .number_field => for ([_]bool{ false, true }, 0..) |up, i| {
                 if (ui.NumberField.stepRect(r, up).contains(x, y)) break i + 1;
@@ -1042,6 +1096,8 @@ const App = struct {
                         break;
                     }
                 },
+                .list_box => if (a.clips.hit(a.specimen(), x, y)) |i| a.clips.select(a.specimen(), i),
+                .property_list => {},
                 .table, .scroll_area => {},
                 .menu => a.actions_menu.open(a.specimen()),
                 .context_menu => {},
@@ -1076,6 +1132,19 @@ const App = struct {
     }
 
     fn key(a: *App, code: s.SDL_Keycode, shift: bool) void {
+        if (kinds[a.page] == .list_box and a.focus == .specimen) {
+            const r = a.specimen();
+            switch (code) {
+                s.SDLK_UP => a.clips.key(r, .up),
+                s.SDLK_DOWN => a.clips.key(r, .down),
+                s.SDLK_PAGEUP => a.clips.key(r, .page_up),
+                s.SDLK_PAGEDOWN => a.clips.key(r, .page_down),
+                s.SDLK_HOME => a.clips.key(r, .home),
+                s.SDLK_END => a.clips.key(r, .end),
+                else => {},
+            }
+            if (code != s.SDLK_TAB) return;
+        }
         if (kinds[a.page] == .scroll_area and a.focus == .specimen) {
             switch (code) {
                 s.SDLK_UP, s.SDLK_DOWN => a.scroll.scroll(code == s.SDLK_DOWN, 1),
@@ -1418,7 +1487,7 @@ const App = struct {
                 .checkbox_group => {
                     if (activate) _ = a.overlays.activate(a.overlays.cursor) else _ = a.overlays.move(!back, true);
                 },
-                .autocomplete, .combobox, .select, .form, .fieldset, .field, .input_group, .otp_field, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .card, .frame, .empty, .group, .spinner, .skeleton, .kbd, .avatar, .separator, .alert, .progress, .badge, .slider, .meter => {},
+                .list_box, .property_list, .autocomplete, .combobox, .select, .form, .fieldset, .field, .input_group, .otp_field, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .card, .frame, .empty, .group, .spinner, .skeleton, .kbd, .avatar, .separator, .alert, .progress, .badge, .slider, .meter => {},
             },
         }
     }
@@ -1427,7 +1496,7 @@ const App = struct {
         return switch (kinds[a.page]) {
             .card, .frame, .empty, .group, .spinner, .skeleton, .kbd, .avatar, .separator, .alert, .progress, .badge, .meter => false,
             .slider => !a.opacity.disabled,
-            .table => false,
+            .table, .property_list => false,
             .breadcrumb => a.trail.current > 0,
             .button => !a.button.disabled,
             .toggle => !a.bold.disabled,
@@ -1576,6 +1645,7 @@ const ExplorerAccess = struct {
     floating_node: ?*access.Node = null,
     form_result: ?*access.Node = null,
     nav_count: usize = 0,
+    entry_name: [64]u8 = undefined,
     modal: ?*access.Node = null,
     command_count: usize = 0,
     command_nodes: [3]*access.Node = undefined,
@@ -1645,6 +1715,8 @@ const ExplorerAccess = struct {
             .date_picker => (ui.Button{ .label = app.date_picker.label(&app.date_name) }).node(focused and !app.date_picker.opened),
             .menu, .context_menu => app.menuTrigger().node(focused and app.actions_menu.anchor == null),
             .table => .{ .name = "Clip inventory", .role = .table, .disabled = false, .focused = false },
+            .list_box => app.clips.node(),
+            .property_list => .{ .name = "Clip properties", .role = .group, .disabled = false, .focused = false },
             .scroll_area => .{ .name = "Scenes", .role = .scroll_area, .disabled = false, .focused = focused },
             .sidebar => .{ .name = "Track navigation", .role = .group, .disabled = false, .focused = false },
             .kbd => app.shortcut.node(),
@@ -1889,6 +1961,8 @@ const ExplorerAccess = struct {
             .calendar => @as(usize, app.calendar.cursor.daysInMonth()),
             .date_picker => if (app.date_picker.opened) @as(usize, app.date_picker.calendar.cursor.daysInMonth()) else 0,
             .sidebar => app.sidebar.count(),
+            .list_box => app.clips.count,
+            .property_list => clip_properties.len,
             .scroll_area => app.scroll.visible,
             .toolbar => app.tools.items.len,
             .breadcrumb => app.trail.current + 1,
@@ -1912,6 +1986,8 @@ const ExplorerAccess = struct {
                     d.day = @intCast(i + 1);
                     break :blk ui.AccessibleNode{ .role = .toggle_button, .name = d.format(&date_label), .disabled = false, .focused = focused and grid.cursor.day == i + 1, .pressed = if (grid.selected) |chosen| std.meta.eql(chosen, d) else false };
                 },
+                .list_box => app.clips.child(i, clip_names[i], focused),
+                .property_list => ui.AccessibleNode{ .name = ui.PropertyList.entryName(clip_properties[i], &a.entry_name), .role = .label, .disabled = false, .focused = false },
                 .sidebar => ui.AccessibleNode{ .name = app.sidebar.label(i), .role = .toggle_button, .pressed = if (i == 0) app.sidebar.expanded else i == app.sidebar.selected + 1, .disabled = false, .focused = focused and i == app.sidebar.focus },
                 .scroll_area => ui.AccessibleNode{ .name = app.scroll.rows[app.scroll.first + i], .role = .label, .disabled = false, .focused = false },
                 .toolbar => app.tools.items[i].node(focused and app.tools.focus == i),
@@ -1979,6 +2055,9 @@ const ExplorerAccess = struct {
             app.focus = .appearance;
         } else if ((kinds[app.page] == .toolbar or kinds[app.page] == .breadcrumb or kinds[app.page] == .pagination) and id > control_id and id <= control_id + 3) {
             app.navAction(id - control_id - 1);
+        } else if (kinds[app.page] == .list_box and id > control_id and id <= control_id + app.clips.count) {
+            app.focus = .specimen;
+            app.clips.select(app.specimen(), id - control_id - 1);
         } else if (kinds[app.page] == .sidebar and id > control_id and id <= control_id + app.sidebar.count()) {
             app.focus = .specimen;
             app.sidebar.activate(id - control_id - 1);
@@ -2087,6 +2166,11 @@ pub fn main(init: std.process.Init) !void {
         }
         if (args.len >= 9 and kinds[app.page] == .form and std.mem.eql(u8, args[8], "invalid")) app.submitPreset();
         if (args.len >= 9 and std.mem.eql(u8, args[8], "collapsed")) app.sidebar.expanded = false;
+        if (args.len >= 9 and std.mem.eql(u8, args[8], "scrolled")) {
+            app.focus = .specimen;
+            app.keyboard_focus = true;
+            app.clips.select(.{ .x = 0, .y = 0, .w = 400, .h = 216 }, 6);
+        }
         if (args.len >= 9 and std.mem.eql(u8, args[8], "selected")) {
             app.focus = .specimen;
             app.field.edge(true, false, true);
@@ -2105,6 +2189,8 @@ pub fn main(init: std.process.Init) !void {
         }
     }
     var canvas = surface.canvas();
+    makeThumbnails(renderer, &app.thumbnails);
+    defer for (app.thumbnails) |thumbnail| if (thumbnail) |texture| s.SDL_DestroyTexture(texture);
     std.debug.print("Renderer: {s}, rounded shader: {}\n", .{ s.SDL_GetRendererName(renderer), shader != null });
     if (args.len == 2 and std.mem.eql(u8, args[1], "--smoke")) {
         for (0..2) |theme| {
@@ -2274,6 +2360,11 @@ pub fn main(init: std.process.Init) !void {
             animating = app.scroll.advance(now - previous, app.specimen().contains(app.pointer_x, app.pointer_y), instant) or animating;
             dirty = dirty or !std.meta.eql(old.position, app.scroll.position) or !std.meta.eql(old.bar, app.scroll.bar);
         }
+        if (kinds[app.page] == .list_box) {
+            const old = app.clips.scroll.value;
+            animating = app.clips.advance(app.specimen(), now - previous, instant) or animating;
+            dirty = dirty or old != app.clips.scroll.value;
+        }
         if (kinds[app.page] == .sidebar) {
             const old = app.sidebar.open.value;
             animating = app.sidebar.advance(now - previous, instant) or animating;
@@ -2386,7 +2477,10 @@ pub fn main(init: std.process.Init) !void {
             else => false,
         };
         switch (event.type) {
-            s.SDL_EVENT_MOUSE_WHEEL => if (kinds[app.page] == .scroll_area and app.specimen().contains(app.pointer_x, app.pointer_y) and event.wheel.y != 0) {
+            s.SDL_EVENT_MOUSE_WHEEL => if (kinds[app.page] == .list_box and app.specimen().contains(app.pointer_x, app.pointer_y) and event.wheel.y != 0) {
+                app.clips.wheel(app.specimen(), event.wheel.y);
+                dirty = true;
+            } else if (kinds[app.page] == .scroll_area and app.specimen().contains(app.pointer_x, app.pointer_y) and event.wheel.y != 0) {
                 app.scroll.scroll(event.wheel.y < 0, 1);
                 dirty = true;
             } else if (!app.currentDialog().opened and app.pointer_x >= 0 and app.pointer_x < 212 and event.wheel.y != 0) {
@@ -2430,6 +2524,11 @@ pub fn main(init: std.process.Init) !void {
                     dirty = dirty or i != app.preview_scale.active;
                     app.preview_scale.active = i;
                 };
+                if (kinds[app.page] == .list_box) {
+                    const over = app.clips.hit(app.specimen(), app.pointer_x, app.pointer_y);
+                    dirty = dirty or !std.meta.eql(over, app.clip_hover);
+                    app.clip_hover = over;
+                }
                 if (app.datePage()) {
                     const shown = kinds[app.page] == .calendar or app.date_picker.opened;
                     const over = if (shown) app.dateGrid().hit(app.dateBounds(), app.pointer_x, app.pointer_y) else null;

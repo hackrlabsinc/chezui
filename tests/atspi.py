@@ -797,3 +797,25 @@ activate(segment("List"))
 wait(lambda: state(segment("List"), spi.STATE_CHECKED), "AT-SPI selects a segment")
 checks.append("Segmented control")
 print(f"Press and release: {', '.join(checks)} activate only when pressed and released on the same target; segmented control exposes three radio buttons")
+
+# The list box sits at (256, 200) with 52 px rows; the default window is 960 × 640.
+clips = specimen("List box", "Clips", spi.ROLE_LIST_BOX)
+names = [c.name for c in clips]
+assert names[:3] == ["Interview A", "Interview B", "Wide shot"] and len(names) == 8
+assert state(clips[0], spi.STATE_SELECTED)
+keys("Tab", "Down")
+wait(lambda: state(clips[1], spi.STATE_SELECTED) and state(clips[1], spi.STATE_FOCUSED), "Down selects the next clip")
+keys("End")
+wait(lambda: state(clips[7], spi.STATE_SELECTED), "End selects the last clip")
+keys("Home")
+wait(lambda: state(clips[0], spi.STATE_SELECTED), "Home selects the first clip")
+subprocess.run(["xdotool", "mousemove", "--window", wid, "400", "335", "click", "1"], check=True)
+wait(lambda: state(clips[2], spi.STATE_SELECTED), "clicking a row selects it")
+action = clips[5].queryAction()
+assert action.getName(0) == "activate" and action.doAction(0)
+wait(lambda: state(clips[5], spi.STATE_SELECTED) and not state(clips[2], spi.STATE_SELECTED), "AT-SPI selects a clip")
+
+props = specimen("Property list", "Clip properties", spi.ROLE_GROUPING)
+assert [c.name for c in props][:2] == ["Duration: 00:04:32:00", "Resolution: 3840 × 2160"]
+assert not state(props, spi.STATE_FOCUSABLE)
+print("List box: arrows, Home and End move a single selection; clicks and AT-SPI select clips. Property list: label and value announced together")
