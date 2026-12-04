@@ -507,3 +507,7 @@ test "drawer swipe snaps and dismisses a nested drawer before its parent" {
     }
     try std.testing.expect(root.top() == &root and root.dialog.opened and root.dialog.focus == 1);
 }
+pub const WindowControls = @import("window_controls.zig").WindowControls;
+test {
+    _ = @import("window_controls.zig");
+}

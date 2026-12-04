@@ -190,6 +190,7 @@ const App = struct {
     pointer_x: i32 = -1,
     pointer_y: i32 = -1,
     reduced_motion: bool = false,
+    window_controls: ui.WindowControls = .{},
     /// Modifier keys held during the current key event.
     mods: u16 = 0,
     /// A pointer press in a text field that dragging extends into a selection.
@@ -418,6 +419,17 @@ const App = struct {
         };
     }
 
+    /// Hovering the wordmark reveals the window controls on macOS.
+    fn wordmark(_: App) Rect {
+        return .{ .x = 24, .y = 12, .w = 92, .h = 36 };
+    }
+
+    /// The top strip moves the window, except where the theme switch sits.
+    fn draggable(context: *anyopaque, x: i32, y: i32) bool {
+        const a: *App = @ptrCast(@alignCast(context));
+        return y < 52 and !a.themeRect().contains(x, y);
+    }
+
     fn themeRect(a: App) Rect {
         return .{ .x = a.width - 172, .y = 16, .w = 148, .h = 32 };
     }
@@ -581,7 +593,7 @@ const App = struct {
         c.color(theme.background);
         _ = s.SDL_RenderClear(c.renderer);
         c.fill(.{ .x = 0, .y = 0, .w = 212, .h = a.height }, theme.panel);
-        c.typeAt(24, 19, "ChezUI", theme.ink, 23, false);
+        c.typeAt(24 + a.window_controls.shift(24, 16), 19, "ChezUI", theme.ink, 23, false);
         if (a.focus == .appearance and a.keyboard_focus) halo(c, a.themeRect(), 16, theme, theme.background);
         a.appearance.draw(c, a.themeRect(), theme);
         c.text(24, 87, "Components", theme.muted);
@@ -2128,7 +2140,7 @@ pub fn main(init: std.process.Init) !void {
     const h = if (capture and args.len >= 5) try std.fmt.parseInt(i32, args[4], 10) else 640;
     if (!s.TTF_Init()) return sdlError();
     defer s.TTF_Quit();
-    const surface = try backend.Surface.init(.{ .title = "ChezUI / Component explorer", .width = w, .height = h, .min_width = 620, .min_height = 400, .font_path = s.SDL_getenv("CHEZUI_FONT") });
+    const surface = try backend.Surface.init(.{ .title = "ChezUI / Component explorer", .width = w, .height = h, .min_width = 620, .min_height = 400, .font_path = s.SDL_getenv("CHEZUI_FONT"), .titlebar = .integrated });
     defer surface.deinit();
     const window = surface.window;
     const renderer = surface.renderer;
@@ -2137,6 +2149,10 @@ pub fn main(init: std.process.Init) !void {
     var quality = [_]ui.ChoiceOption{ .{ .label = "Full resolution", .checked = true }, .{ .label = "Proxy media", .disabled = true }, .{ .label = "Half resolution" } };
     var overlays = [_]ui.ChoiceOption{ .{ .label = "Safe margins", .checked = true }, .{ .label = "Tracking points", .disabled = true }, .{ .label = "Grid lines" } };
     var app: App = .{ .width = w, .height = h, .alignment = .{ .name = "Alignment", .items = &items }, .quality = ui.RadioGroup.init("Playback quality", &quality), .overlays = ui.CheckboxGroup.init("Viewer overlays", &overlays) };
+    // The lights sit on the wordmark's center line.
+    surface.placeWindowControls(16, 32);
+    if (surface.windowControls()) |bounds| app.window_controls.bounds = bounds;
+    surface.dragWith(&app, App.draggable);
     if (capture and args.len >= 7) {
         for (kinds, 0..) |kind, i| {
             if (std.mem.eql(u8, kind.title(), args[6])) {
@@ -2283,6 +2299,9 @@ pub fn main(init: std.process.Init) !void {
         const instant = app.reduced_motion or (capture and capture_ms == null);
         const before = app.hover;
         var animating = app.animate(now - previous);
+        const reveal = app.window_controls.reveal.value;
+        animating = app.window_controls.advance(now - previous, instant) or animating;
+        dirty = dirty or reveal != app.window_controls.reveal.value;
         if (app.context_hold) |hold| {
             if (kinds[app.page] != .context_menu) app.context_hold = null else if (now >= hold.deadline) {
                 ui.ContextMenu.open(&app.actions_menu, hold.x, hold.y);
@@ -2492,6 +2511,11 @@ pub fn main(init: std.process.Init) !void {
                 const visible = app.floatVisible();
                 const was_over = app.specimen().contains(app.pointer_x, app.pointer_y);
                 _ = app.pointer(@intFromFloat(@floor(event.motion.x)), @intFromFloat(@floor(event.motion.y)));
+                if (app.window_controls.point(app.wordmark(), app.pointer_x, app.pointer_y)) {
+                    if (surface.windowControls()) |bounds| app.window_controls.bounds = bounds;
+                    surface.showWindowControls(app.window_controls.hovered, app.reduced_motion);
+                    dirty = true;
+                }
                 if (app.context_hold) |hold| if (@abs(hold.x - app.pointer_x) > 6 or @abs(hold.y - app.pointer_y) > 6) {
                     app.context_hold = null;
                 };
@@ -2548,6 +2572,10 @@ pub fn main(init: std.process.Init) !void {
                 }
             },
             s.SDL_EVENT_WINDOW_MOUSE_LEAVE => {
+                if (app.window_controls.leave()) {
+                    surface.showWindowControls(false, app.reduced_motion);
+                    dirty = true;
+                }
                 app.date_hover = null;
                 const visible = app.floatVisible();
                 _ = app.pointer(-1, -1);

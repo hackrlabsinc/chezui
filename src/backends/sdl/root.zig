@@ -3,6 +3,8 @@ const std = @import("std");
 pub const c = @import("sdl");
 pub const Canvas = @import("canvas.zig").Canvas;
 pub const ShapeShader = @import("shape_shader.zig").ShapeShader;
+const macos = @import("macos.zig");
+const Rect = @import("chezui").Rect;
 
 /// Inter, bundled under the SIL Open Font License.
 pub const default_font = @embedFile("fonts/Inter.ttf");
@@ -34,6 +36,16 @@ pub const Surface = struct {
     shader: ?ShapeShader,
     font: *c.TTF_Font,
     engine: *c.TTF_TextEngine,
+    /// The app draws under a transparent title bar and reveals the window controls.
+    integrated: bool = false,
+
+    pub const Titlebar = enum {
+        /// The platform's own title bar.
+        system,
+        /// On macOS, the title bar blends into the app's header and the traffic
+        /// lights stay hidden until `showWindowControls`. Elsewhere, `system`.
+        integrated,
+    };
 
     pub const Options = struct {
         title: [:0]const u8,
@@ -43,6 +55,7 @@ pub const Surface = struct {
         min_height: i32 = 0,
         /// A TrueType file to use instead of the bundled Inter.
         font_path: ?[*:0]const u8 = null,
+        titlebar: Titlebar = .system,
     };
 
     /// Requires `SDL_Init(SDL_INIT_VIDEO)` and `TTF_Init()`.
@@ -58,7 +71,8 @@ pub const Surface = struct {
         const font = (if (options.font_path) |path| c.TTF_OpenFont(path, 14) else c.TTF_OpenFontIO(c.SDL_IOFromConstMem(default_font.ptr, default_font.len), true, 14)) orelse return fail();
         errdefer c.TTF_CloseFont(font);
         const engine = c.TTF_CreateRendererTextEngine(renderer) orelse return fail();
-        return .{ .window = window, .renderer = renderer, .shader = shader, .font = font, .engine = engine };
+        const integrated = options.titlebar == .integrated and macos.integrate(window);
+        return .{ .window = window, .renderer = renderer, .shader = shader, .font = font, .engine = engine, .integrated = integrated };
     }
 
     pub fn deinit(self: Surface) void {
@@ -74,7 +88,40 @@ pub const Surface = struct {
         return .{ .renderer = self.renderer, .font = self.font, .engine = self.engine, .density = 1, .shader = self.shader };
     }
 
+    /// Where the window controls sit in window coordinates, when the app shares
+    /// the title bar with them. Null with the system title bar.
+    pub fn windowControls(self: Surface) ?Rect {
+        return if (self.integrated) macos.bounds(self.window) else null;
+    }
+
+    /// Puts the window controls of an integrated title bar at `x`, centered on
+    /// `center`, so they line up with the app's header.
+    pub fn placeWindowControls(self: Surface, x: i32, center: i32) void {
+        if (self.integrated) macos.place(self.window, x, center);
+    }
+
+    /// Shows or hides the window controls of an integrated title bar.
+    pub fn showWindowControls(self: Surface, visible: bool, reduced: bool) void {
+        if (self.integrated) macos.show(self.window, visible, reduced);
+    }
+
+    pub const Draggable = *const fn (context: *anyopaque, x: i32, y: i32) bool;
+
+    /// With an integrated title bar, pressing where `draggable` returns true
+    /// moves the window, as the title bar would. One window per process.
+    pub fn dragWith(self: Surface, context: *anyopaque, draggable: Draggable) void {
+        if (!self.integrated) return;
+        drag_area = .{ .context = context, .draggable = draggable };
+        _ = c.SDL_SetWindowHitTest(self.window, hitTest, null);
+    }
+
     pub fn rendererName(self: Surface) [*:0]const u8 {
         return c.SDL_GetRendererName(self.renderer);
     }
 };
+
+var drag_area: struct { context: *anyopaque, draggable: Surface.Draggable } = undefined;
+
+fn hitTest(_: ?*c.SDL_Window, point: [*c]const c.SDL_Point, _: ?*anyopaque) callconv(.c) c.SDL_HitTestResult {
+    return if (drag_area.draggable(drag_area.context, point.*.x, point.*.y)) c.SDL_HITTEST_DRAGGABLE else c.SDL_HITTEST_NORMAL;
+}
