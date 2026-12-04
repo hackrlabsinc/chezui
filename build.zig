@@ -26,11 +26,17 @@ pub fn build(b: *std.Build) void {
     const app = b.createModule(.{ .root_source_file = b.path("src/explorer/main.zig"), .target = target, .optimize = optimize });
     app.addImport("chezui", ui);
     app.addImport("chezui-sdl", backend);
-    const linux_access = b.addModule("chezui-atspi", .{ .root_source_file = b.path("src/platform/linux/bridge.zig"), .target = target, .optimize = optimize });
+    // AT-SPI publishes the accessibility tree on Linux. Elsewhere the module has
+    // the same interface and reports the tree unavailable.
+    const linux = target.result.os.tag == .linux;
+    const bridge = if (linux) "src/platform/linux/bridge.zig" else "src/platform/unavailable.zig";
+    const linux_access = b.addModule("chezui-atspi", .{ .root_source_file = b.path(bridge), .target = target, .optimize = optimize });
     linux_access.addImport("chezui", ui);
     app.addImport("linux_access", linux_access);
-    linux_access.addCSourceFile(.{ .file = b.path("src/platform/linux/atspi.c") });
-    for ([_][]const u8{ "atk", "atk-bridge-2.0", "gobject-2.0", "glib-2.0" }) |library| linux_access.linkSystemLibrary(library, .{ .use_pkg_config = .force });
+    if (linux) {
+        linux_access.addCSourceFile(.{ .file = b.path("src/platform/linux/atspi.c") });
+        for ([_][]const u8{ "atk", "atk-bridge-2.0", "gobject-2.0", "glib-2.0" }) |library| linux_access.linkSystemLibrary(library, .{ .use_pkg_config = .force });
+    }
     const exe = b.addExecutable(.{ .name = "chezui-explorer", .root_module = app });
     b.installArtifact(exe);
     const run = b.addRunArtifact(exe);
@@ -40,4 +46,7 @@ pub fn build(b: *std.Build) void {
     b.step("test", "Test control interaction").dependOn(&tests.step);
     const interaction_tests = b.addRunArtifact(b.addTest(.{ .root_module = app }));
     b.step("test-explorer", "Test native explorer focus and activation").dependOn(&interaction_tests.step);
+    const unavailable = b.createModule(.{ .root_source_file = b.path("src/platform/unavailable.zig"), .target = target, .optimize = optimize });
+    unavailable.addImport("chezui", ui);
+    tests.step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = unavailable })).step);
 }
