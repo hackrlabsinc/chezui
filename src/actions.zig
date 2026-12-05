@@ -25,6 +25,8 @@ pub const Button = struct {
     shortcut: ?ui.Kbd = null,
     /// An icon drawn just before the label.
     icon: ?ui.Icon = null,
+    /// Draws the icon alone. The label still names the button for screen readers.
+    label_hidden: bool = false,
 
     pub fn begin(self: *Button) void {
         self.down = !self.disabled;
@@ -41,7 +43,7 @@ pub const Button = struct {
     }
 
     pub fn draw(self: Button, c: anytype, r: ui.Rect, theme: ui.Theme, focused: bool) void {
-        paint(c, r, theme, self.label, .{ .shortcut = self.shortcut, .icon = self.icon }, self.disabled, self.down, focused, if (self.secondary) .secondary else .primary);
+        paint(c, r, theme, if (self.label_hidden and self.icon != null) "" else self.label, .{ .shortcut = self.shortcut, .icon = self.icon }, self.disabled, self.down, focused, if (self.secondary) .secondary else .primary);
     }
     pub fn drawQuiet(self: Button, c: anytype, r: ui.Rect, t: ui.Theme, hover: f32) void {
         if (!self.disabled and hover > 0) c.rounded(r, 6, ui.blend(t.background, t.raised, hover * 0.75));
@@ -72,7 +74,8 @@ fn paint(c: anytype, r: ui.Rect, t: ui.Theme, label: [:0]const u8, extras: Extra
     const icon_size = 16;
     const icon_gap = 6;
     const keys_width = if (extras.shortcut) |keys| keys.inlineWidth(c) + keys_gap else 0;
-    const icon_width: i32 = if (extras.icon != null) icon_size + icon_gap else 0;
+    // An icon without a label has no gap after it.
+    const icon_width: i32 = if (extras.icon == null) 0 else if (label.len == 0) icon_size else icon_size + icon_gap;
     const label_width = c.measure(label);
     var x = r.x + @divTrunc(r.w - keys_width - icon_width - label_width, 2);
     const center_y = r.y + @divTrunc(r.h, 2);

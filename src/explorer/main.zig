@@ -1072,16 +1072,18 @@ const App = struct {
                 }
             }
         }
-        if (kinds[a.page] == .button and a.height >= 760) {
+        if (kinds[a.page] == .button and a.height >= 810) {
             c.text(240, 538, "Variants", theme.muted);
             const variants = [_]ui.Button{
                 .{ .label = "Cancel", .secondary = true },
                 .{ .label = "Commands", .secondary = true, .shortcut = a.shortcut },
                 .{ .label = "Add track", .secondary = true, .icon = ui.Icon.lucide.plus },
+                .{ .label = "Play backwards", .secondary = true, .icon = ui.Icon.lucide.play.mirrored(), .label_hidden = true },
             };
-            for ([_][:0]const u8{ "Secondary", "Shortcut", "Icon" }, variants, 0..) |label, variant, i| {
+            for ([_][:0]const u8{ "Secondary", "Shortcut", "Icon", "Icon only" }, variants, 0..) |label, variant, i| {
                 const right = @min(a.width - 48, 824);
-                const r = Rect{ .x = right - 180, .y = 576 + @as(i32, @intCast(i)) * 48, .w = 180, .h = 38 };
+                const w: i32 = if (variant.label_hidden) 40 else 180;
+                const r = Rect{ .x = right - w, .y = 576 + @as(i32, @intCast(i)) * 48, .w = w, .h = 38 };
                 c.text(260, r.y + 9, label, theme.ink);
                 variant.draw(c, r, theme, false);
             }

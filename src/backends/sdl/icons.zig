@@ -11,7 +11,7 @@ pub const IconCache = struct {
     const allocator = std.heap.c_allocator;
 
     /// An icon's SVG is embedded once, so its address identifies it.
-    const Key = struct { svg: usize, size: u32 };
+    const Key = struct { svg: usize, size: u32, mirror: bool };
 
     pub fn deinit(self: *IconCache) void {
         var textures = self.textures.valueIterator();
@@ -21,7 +21,7 @@ pub const IconCache = struct {
 
     /// The texture for `icon` at `size` pixels square, rasterizing it on first use.
     pub fn get(self: *IconCache, icon: Icon, size: u32) ?*s.SDL_Texture {
-        const key = Key{ .svg = @intFromPtr(icon.svg.ptr), .size = size };
+        const key = Key{ .svg = @intFromPtr(icon.svg.ptr), .size = size, .mirror = icon.mirror };
         if (self.textures.get(key)) |texture| return texture;
         const texture = self.rasterize(icon, size) catch return null;
         self.textures.put(allocator, key, texture) catch {

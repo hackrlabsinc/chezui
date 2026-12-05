@@ -6,6 +6,15 @@ const std = @import("std");
 pub const Icon = struct {
     /// The SVG source. Its identity also keys a renderer's texture cache.
     svg: []const u8,
+    /// Flipped left to right, such as a play icon turned to play backwards.
+    mirror: bool = false,
+
+    /// The icon flipped left to right.
+    pub fn mirrored(self: Icon) Icon {
+        var result = self;
+        result.mirror = !self.mirror;
+        return result;
+    }
 
     /// Lucide's icons, under the ISC license in `icons/lucide/LICENSE`. Only the
     /// icons an app refers to are compiled into it.
@@ -16,6 +25,10 @@ pub const Icon = struct {
         var segments: std.ArrayList(Segment) = .empty;
         defer segments.deinit(allocator);
         try parse(allocator, self.svg, &segments);
+        if (self.mirror) for (segments.items) |*segment| {
+            segment.a[0] = grid - segment.a[0];
+            segment.b[0] = grid - segment.b[0];
+        };
         const scale = @as(f32, @floatFromInt(size)) / grid;
         const half = stroke_width / 2;
         // Squared distance from each pixel to the nearest segment. Each segment only
@@ -414,6 +427,18 @@ test "every Lucide icon draws" {
             return error.EmptyIcon;
         }
     }
+}
+
+test "a mirrored icon is its original flipped left to right" {
+    const allocator = std.testing.allocator;
+    const play = try Icon.lucide.play.rasterize(allocator, 24);
+    defer allocator.free(play);
+    const back = try Icon.lucide.play.mirrored().rasterize(allocator, 24);
+    defer allocator.free(back);
+    for (0..24) |y| for (0..24) |x| {
+        try std.testing.expectEqual(play[y * 24 + x], back[y * 24 + 23 - x]);
+    };
+    try std.testing.expect(!Icon.lucide.play.mirrored().mirrored().mirror);
 }
 
 test "path numbers run together and arc flags pack" {
