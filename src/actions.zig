@@ -23,6 +23,8 @@ pub const Button = struct {
     secondary: bool = false,
     /// Keys drawn as caps before the label.
     shortcut: ?ui.Kbd = null,
+    /// An icon drawn just before the label.
+    icon: ?ui.Icon = null,
 
     pub fn begin(self: *Button) void {
         self.down = !self.disabled;
@@ -39,7 +41,7 @@ pub const Button = struct {
     }
 
     pub fn draw(self: Button, c: anytype, r: ui.Rect, theme: ui.Theme, focused: bool) void {
-        paint(c, r, theme, self.label, self.shortcut, self.disabled, self.down, focused, if (self.secondary) .secondary else .primary);
+        paint(c, r, theme, self.label, .{ .shortcut = self.shortcut, .icon = self.icon }, self.disabled, self.down, focused, if (self.secondary) .secondary else .primary);
     }
     pub fn drawQuiet(self: Button, c: anytype, r: ui.Rect, t: ui.Theme, hover: f32) void {
         if (!self.disabled and hover > 0) c.rounded(r, 6, ui.blend(t.background, t.raised, hover * 0.75));
@@ -49,7 +51,7 @@ pub const Button = struct {
 
 const Look = enum { primary, secondary, toggle };
 
-fn paint(c: anytype, r: ui.Rect, t: ui.Theme, label: [:0]const u8, shortcut: ?ui.Kbd, disabled: bool, pressed: bool, focused: bool, look: Look) void {
+fn paint(c: anytype, r: ui.Rect, t: ui.Theme, label: [:0]const u8, extras: Extras, disabled: bool, pressed: bool, focused: bool, look: Look) void {
     if (focused and !disabled) {
         c.rounded(.{ .x = r.x - 4, .y = r.y - 4, .w = r.w + 8, .h = r.h + 8 }, 12, t.ring);
         c.rounded(.{ .x = r.x - 2, .y = r.y - 2, .w = r.w + 4, .h = r.h + 4 }, 10, t.panel);
@@ -63,14 +65,29 @@ fn paint(c: anytype, r: ui.Rect, t: ui.Theme, label: [:0]const u8, shortcut: ?ui
     if (pressed or disabled) c.rounded(r, 8, face) else ui.raisedFace(c, r, 8, face, t, 2);
     if (pressed and look == .toggle) c.rounded(.{ .x = r.x + @divTrunc(r.w - 14, 2), .y = r.y + r.h - 5, .w = 14, .h = 2 }, 1, if (disabled) t.muted else t.on_accent);
     const ink = if (disabled) t.muted else if (accent) t.on_accent else t.ink;
-    const keys = shortcut orelse return c.center(r, label, ink);
-    const gap = 10;
-    const keys_width = keys.inlineWidth(c);
+    if (extras.shortcut == null and extras.icon == null) return c.center(r, label, ink);
+
+    // Caps, then the icon, then the label, centered together.
+    const keys_gap = 10;
+    const icon_size = 16;
+    const icon_gap = 6;
+    const keys_width = if (extras.shortcut) |keys| keys.inlineWidth(c) + keys_gap else 0;
+    const icon_width: i32 = if (extras.icon != null) icon_size + icon_gap else 0;
     const label_width = c.measure(label);
-    const left = r.x + @divTrunc(r.w - keys_width - gap - label_width, 2);
-    keys.drawInline(c, left, r.y + @divTrunc(r.h, 2), face, ink);
-    c.center(.{ .x = left + keys_width + gap, .y = r.y, .w = label_width, .h = r.h }, label, ink);
+    var x = r.x + @divTrunc(r.w - keys_width - icon_width - label_width, 2);
+    const center_y = r.y + @divTrunc(r.h, 2);
+    if (extras.shortcut) |keys| keys.drawInline(c, x, center_y, face, ink);
+    x += keys_width;
+    if (extras.icon) |glyph| c.icon(glyph, .{ .x = x, .y = center_y - icon_size / 2, .w = icon_size, .h = icon_size }, ink);
+    x += icon_width;
+    c.center(.{ .x = x, .y = r.y, .w = label_width, .h = r.h }, label, ink);
 }
+
+/// What a button can show beside its label.
+const Extras = struct {
+    shortcut: ?ui.Kbd = null,
+    icon: ?ui.Icon = null,
+};
 
 pub const Toggle = struct {
     label: [:0]const u8,
@@ -83,7 +100,7 @@ pub const Toggle = struct {
         return .{ .name = self.label, .role = .toggle_button, .pressed = self.pressed, .disabled = self.disabled, .focused = focused and !self.disabled };
     }
     pub fn draw(self: Toggle, c: anytype, r: ui.Rect, t: ui.Theme, focused: bool) void {
-        paint(c, r, t, self.label, null, self.disabled, self.pressed, focused, .toggle);
+        paint(c, r, t, self.label, .{}, self.disabled, self.pressed, focused, .toggle);
     }
 };
 

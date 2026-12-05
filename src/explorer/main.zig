@@ -808,13 +808,14 @@ const App = struct {
                 }
             }
         }
-        if (kinds[a.page] == .button and a.height >= 710) {
+        if (kinds[a.page] == .button and a.height >= 760) {
             c.text(240, 538, "Variants", theme.muted);
             const variants = [_]ui.Button{
                 .{ .label = "Cancel", .secondary = true },
                 .{ .label = "Commands", .secondary = true, .shortcut = a.shortcut },
+                .{ .label = "Add track", .secondary = true, .icon = ui.Icon.lucide.plus },
             };
-            for ([_][:0]const u8{ "Secondary", "Shortcut" }, variants, 0..) |label, variant, i| {
+            for ([_][:0]const u8{ "Secondary", "Shortcut", "Icon" }, variants, 0..) |label, variant, i| {
                 const right = @min(a.width - 48, 824);
                 const r = Rect{ .x = right - 180, .y = 576 + @as(i32, @intCast(i)) * 48, .w = 180, .h = 38 };
                 c.text(260, r.y + 9, label, theme.ink);

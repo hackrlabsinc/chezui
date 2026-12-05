@@ -3,6 +3,7 @@ const std = @import("std");
 pub const c = @import("sdl");
 pub const Canvas = @import("canvas.zig").Canvas;
 pub const ShapeShader = @import("shape_shader.zig").ShapeShader;
+pub const IconCache = @import("icons.zig").IconCache;
 const macos = @import("macos.zig");
 const Rect = @import("chezui").Rect;
 
@@ -58,6 +59,7 @@ pub const Surface = struct {
     shader: ?ShapeShader,
     font: *c.TTF_Font,
     engine: *c.TTF_TextEngine,
+    icons: *IconCache,
     /// The app draws under a transparent title bar and reveals the window controls.
     integrated: bool = false,
 
@@ -93,11 +95,16 @@ pub const Surface = struct {
         const font = (if (options.font_path) |path| c.TTF_OpenFont(path, 14) else c.TTF_OpenFontIO(c.SDL_IOFromConstMem(default_font.ptr, default_font.len), true, 14)) orelse return fail();
         errdefer c.TTF_CloseFont(font);
         const engine = c.TTF_CreateRendererTextEngine(renderer) orelse return fail();
+        errdefer c.TTF_DestroyRendererTextEngine(engine);
+        const icons = std.heap.c_allocator.create(IconCache) catch return error.Sdl;
+        icons.* = .{ .renderer = renderer };
         const integrated = options.titlebar == .integrated and macos.integrate(window);
-        return .{ .window = window, .renderer = renderer, .shader = shader, .font = font, .engine = engine, .integrated = integrated };
+        return .{ .window = window, .renderer = renderer, .shader = shader, .font = font, .engine = engine, .icons = icons, .integrated = integrated };
     }
 
     pub fn deinit(self: Surface) void {
+        self.icons.deinit();
+        std.heap.c_allocator.destroy(self.icons);
         c.TTF_DestroyRendererTextEngine(self.engine);
         c.TTF_CloseFont(self.font);
         if (self.shader) |shader| shader.deinit();
@@ -107,7 +114,7 @@ pub const Surface = struct {
 
     /// A canvas at density 1. Callers update `density` from `SDL_GetWindowDisplayScale` each frame.
     pub fn canvas(self: Surface) Canvas {
-        return .{ .renderer = self.renderer, .font = self.font, .engine = self.engine, .density = 1, .shader = self.shader };
+        return .{ .renderer = self.renderer, .font = self.font, .engine = self.engine, .density = 1, .shader = self.shader, .icons = self.icons };
     }
 
     /// Where the window controls sit in window coordinates, when the app shares

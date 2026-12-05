@@ -425,8 +425,11 @@ test "segment boundaries follow rendered widths and ignore outside clicks" {
 pub const CursorShape = @import("cursor.zig").CursorShape;
 pub const CursorPart = @import("cursor.zig").Part;
 
+pub const Icon = @import("icon.zig").Icon;
+
 test {
     _ = @import("cursor.zig");
+    _ = @import("icon.zig");
 }
 
 pub const Kbd = @import("display.zig").Kbd;

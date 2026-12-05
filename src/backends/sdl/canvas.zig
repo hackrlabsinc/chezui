@@ -3,6 +3,7 @@ const s = @import("sdl");
 const ui = @import("chezui");
 const Rect = ui.Rect;
 const ShapeShader = @import("shape_shader.zig").ShapeShader;
+const IconCache = @import("icons.zig").IconCache;
 
 /// Draws ChezUI controls with an SDL renderer. Shapes use the GPU signed-distance
 /// shader when available and fall back to SDL's default renderer otherwise.
@@ -21,6 +22,7 @@ pub const Canvas = struct {
     dx: f32 = 0,
     dy: f32 = 0,
     clip: ?Rect = null,
+    icons: ?*IconCache = null,
 
     pub fn color(c: Canvas, rgb: u24) void {
         _ = s.SDL_SetRenderDrawColor(c.renderer, @truncate(rgb >> 16), @truncate(rgb >> 8), @truncate(rgb), @intFromFloat(255 * std.math.clamp(c.opacity, 0, 1)));
@@ -120,6 +122,16 @@ pub const Canvas = struct {
     }
 
     /// Draws a texture stretched to `r`, following the canvas's opacity, transform, and clip.
+    /// Draws `icon` in `color`, filling the square `r`.
+    pub fn icon(c: Canvas, glyph: ui.Icon, r: Rect, rgb: u24) void {
+        const cache = c.icons orelse return;
+        const box = c.rect(r);
+        const size: u32 = @intFromFloat(@max(1, @round(@min(box.w, box.h) * c.density)));
+        const texture = cache.get(glyph, size) orelse return;
+        _ = s.SDL_SetTextureColorMod(texture, @truncate(rgb >> 16), @truncate(rgb >> 8), @truncate(rgb));
+        c.image(texture, r);
+    }
+
     pub fn image(c: Canvas, texture: *s.SDL_Texture, r: Rect) void {
         _ = s.SDL_SetTextureAlphaModFloat(texture, std.math.clamp(c.opacity, 0, 1));
         _ = s.SDL_RenderTexture(c.renderer, texture, null, &c.rect(r));
