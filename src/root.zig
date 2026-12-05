@@ -422,6 +422,13 @@ test "segment boundaries follow rendered widths and ignore outside clicks" {
     try std.testing.expectEqual(2, control.selected);
 }
 
+pub const CursorShape = @import("cursor.zig").CursorShape;
+pub const CursorPart = @import("cursor.zig").Part;
+
+test {
+    _ = @import("cursor.zig");
+}
+
 pub const Kbd = @import("display.zig").Kbd;
 pub const Avatar = @import("display.zig").Avatar;
 pub const Separator = @import("display.zig").Separator;

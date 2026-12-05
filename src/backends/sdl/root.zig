@@ -22,6 +22,28 @@ pub fn texture(renderer: *c.SDL_Renderer, width: i32, height: i32, rgba: []const
     return result;
 }
 
+/// A color cursor for `shape`, with a 2x image that SDL uses on high-density displays.
+/// Free it with `SDL_DestroyCursor`.
+pub fn cursor(shape: @import("chezui").CursorShape) Error!*c.SDL_Cursor {
+    const allocator = std.heap.c_allocator;
+    var surfaces: [2]*c.SDL_Surface = undefined;
+    var made: usize = 0;
+    defer for (surfaces[0..made]) |surface| c.SDL_DestroySurface(surface);
+    for ([_]u32{ 1, 2 }, 0..) |scale, i| {
+        const pixels = shape.rasterize(allocator, scale) catch return error.Sdl;
+        defer allocator.free(pixels);
+        const w: c_int = @intCast(shape.width * scale);
+        const h: c_int = @intCast(shape.height * scale);
+        const view = c.SDL_CreateSurfaceFrom(w, h, c.SDL_PIXELFORMAT_RGBA32, pixels.ptr, w * 4) orelse return fail();
+        defer c.SDL_DestroySurface(view);
+        // Copy out of `pixels`, which is freed at the end of this iteration.
+        surfaces[i] = c.SDL_DuplicateSurface(view) orelse return fail();
+        made += 1;
+    }
+    if (!c.SDL_AddSurfaceAlternateImage(surfaces[0], surfaces[1])) return fail();
+    return c.SDL_CreateColorCursor(surfaces[0], @intCast(shape.hot_x), @intCast(shape.hot_y)) orelse fail();
+}
+
 /// Logs SDL's last error message.
 pub fn fail() Error {
     std.log.err("SDL: {s}", .{c.SDL_GetError()});
