@@ -808,6 +808,19 @@ const App = struct {
                 }
             }
         }
+        if (kinds[a.page] == .button and a.height >= 710) {
+            c.text(240, 538, "Variants", theme.muted);
+            const variants = [_]ui.Button{
+                .{ .label = "Cancel", .secondary = true },
+                .{ .label = "Commands", .secondary = true, .shortcut = a.shortcut },
+            };
+            for ([_][:0]const u8{ "Secondary", "Shortcut" }, variants, 0..) |label, variant, i| {
+                const right = @min(a.width - 48, 824);
+                const r = Rect{ .x = right - 180, .y = 576 + @as(i32, @intCast(i)) * 48, .w = 180, .h = 38 };
+                c.text(260, r.y + 9, label, theme.ink);
+                variant.draw(c, r, theme, false);
+            }
+        }
         if (kinds[a.page] == .checkbox and a.height >= 455) {
             c.text(240, 296, "Appearance", theme.muted);
             for ([_][:0]const u8{ "Solid", "Ghost", "Raised" }, 0..) |label, i| {

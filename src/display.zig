@@ -16,7 +16,47 @@ pub const Kbd = struct {
             x += w + 5;
         }
     }
+
+    /// Width of the flat caps that `drawInline` paints.
+    pub fn inlineWidth(self: Kbd, c: anytype) i32 {
+        var width: i32 = 0;
+        for (self.keys, 0..) |key, i| {
+            if (i > 0) width += inline_gap;
+            width += inlineCapWidth(c, key);
+        }
+        return width;
+    }
+
+    /// Flat caps tinted toward `ink`, for a shortcut shown inside another control such as a button.
+    pub fn drawInline(self: Kbd, c: anytype, x: i32, center_y: i32, face: u24, ink: u24) void {
+        const h = 22;
+        var left = x;
+        for (self.keys) |key| {
+            const cap = ui.Rect{ .x = left, .y = center_y - h / 2, .w = inlineCapWidth(c, key), .h = h };
+            c.rounded(cap, 5, ui.blend(face, ink, 0.16));
+            c.center(cap, key, ink);
+            left += cap.w + inline_gap;
+        }
+    }
+
+    const inline_gap = 4;
+
+    fn inlineCapWidth(c: anytype, key: [:0]const u8) i32 {
+        return @max(22, c.measure(key) + 12);
+    }
 };
+test "inline caps are at least square and spaced apart" {
+    const Measure = struct {
+        // Every byte is four units wide.
+        pub fn measure(_: @This(), text: []const u8) i32 {
+            return @intCast(text.len * 4);
+        }
+    };
+    const kbd = Kbd{ .keys = &.{ "Ctrl", "N" }, .spoken = "Control plus N" };
+    // "Ctrl" is 16 + 12 padding; "N" is held at the 22 minimum.
+    try @import("std").testing.expectEqual(@as(i32, 28 + 4 + 22), kbd.inlineWidth(Measure{}));
+}
+
 pub const Separator = struct {
     vertical: bool = false,
     pub fn draw(self: Separator, c: anytype, r: ui.Rect, t: ui.Theme) void {
