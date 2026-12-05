@@ -44,6 +44,9 @@ pub const Dock = struct {
     /// A grip's width, and how far a title moves right to make room for it.
     pub const grip_width = 18;
     pub const grip_ms = 160;
+    /// The corner radius of panels and of the drop preview; draw panels with it so
+    /// the preview lines up with them.
+    pub const radius = 10;
     pub const move_ms = 220;
 
     // --- Text form ---------------------------------------------------------------
@@ -394,13 +397,8 @@ pub const Dock = struct {
     pub fn drawDrop(c: anytype, area: Rect, t: ui.Theme) void {
         var faint = c;
         faint.opacity *= 0.16;
-        faint.rounded(area, 10, t.ring);
-        // A 2 px outline, inset past the corners' curve.
-        const line = 2;
-        c.pill(.{ .x = area.x + 8, .y = area.y, .w = area.w - 16, .h = line }, t.ring);
-        c.pill(.{ .x = area.x + 8, .y = area.y + area.h - line, .w = area.w - 16, .h = line }, t.ring);
-        c.pill(.{ .x = area.x, .y = area.y + 8, .w = line, .h = area.h - 16 }, t.ring);
-        c.pill(.{ .x = area.x + area.w - line, .y = area.y + 8, .w = line, .h = area.h - 16 }, t.ring);
+        faint.rounded(area, radius, t.ring);
+        c.outline(area, radius, 2, t.ring);
     }
 
     /// A divider's line, drawn while it's hovered or dragged.

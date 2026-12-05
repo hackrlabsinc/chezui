@@ -159,6 +159,19 @@ pub const Canvas = struct {
         }
     }
 
+    /// The edge of a rounded shape, `width_px` wide inside it. Without the shader,
+    /// straight edges stand in, clear of the corners.
+    pub fn outline(c: Canvas, r: Rect, radius_px: i32, width_px: i32, rgb: u24) void {
+        const radius: f32 = @as(f32, @floatFromInt(radius_px)) * c.scale;
+        const width: f32 = @as(f32, @floatFromInt(width_px)) * c.scale * c.density;
+        if (c.shader) |shader| if (shader.shape(c.renderer, c.rect(r), radius, rgb, c.density, 0, c.opacity, -width, 0)) return;
+        const w = width_px;
+        c.fill(.{ .x = r.x + radius_px, .y = r.y, .w = r.w - 2 * radius_px, .h = w }, rgb);
+        c.fill(.{ .x = r.x + radius_px, .y = r.y + r.h - w, .w = r.w - 2 * radius_px, .h = w }, rgb);
+        c.fill(.{ .x = r.x, .y = r.y + radius_px, .w = w, .h = r.h - 2 * radius_px }, rgb);
+        c.fill(.{ .x = r.x + r.w - w, .y = r.y + radius_px, .w = w, .h = r.h - 2 * radius_px }, rgb);
+    }
+
     /// A rounded shape shaded top to bottom. Raised faces catch light at the top; sunken wells at the bottom.
     pub fn gloss(c: Canvas, r: Rect, radius_px: i32, rgb: u24, amount: f32, sunken: bool) void {
         const mode = (if (sunken) @as(f32, 3) else 2) + std.math.clamp(amount, 0, 0.999);

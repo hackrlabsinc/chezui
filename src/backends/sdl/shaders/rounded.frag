@@ -17,6 +17,11 @@ void main() {
     vec2 local = gl_FragCoord.xy - shape.bounds.xy - halfSize;
     vec2 q = abs(local) - halfSize + shape.radii.x;
     float distance = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - shape.radii.x;
+    if (shape.radii.z < 0.0) {
+        // An outline -z pixels wide, inside the rounded edge.
+        float line = -shape.radii.z;
+        distance = abs(distance + line * 0.5) - line * 0.5;
+    }
     if (shape.radii.z > 0.0) {
         vec2 p = gl_FragCoord.xy - shape.bounds.xy;
         vec2 size = shape.bounds.zw;

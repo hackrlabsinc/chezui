@@ -255,11 +255,11 @@ const App = struct {
         for (dock_titles, 0..) |title, i| {
             const p: ui.Dock.Panel = @intCast(i);
             const panel = panels[p];
-            if (a.focus == .specimen and a.keyboard_focus and a.dock_focus == p) c.rounded(.{ .x = panel.x - 2, .y = panel.y - 2, .w = panel.w + 4, .h = panel.h + 4 }, 12, theme.ring);
+            if (a.focus == .specimen and a.keyboard_focus and a.dock_focus == p) c.rounded(.{ .x = panel.x - 2, .y = panel.y - 2, .w = panel.w + 4, .h = panel.h + 4 }, ui.Dock.radius + 2, theme.ring);
             var face = c;
             // The panel being moved fades back, so the drop preview reads above it.
             if (moving == p) face.opacity *= 0.5;
-            face.rounded(panel, 10, ui.blend(theme.panel, theme.background, 0.45));
+            face.rounded(panel, ui.Dock.radius, ui.blend(theme.panel, theme.background, 0.45));
             a.dock.drawGrip(face, p, panel.x + 12, panel.y + 9, theme);
             face.text(panel.x + 14 + a.dock.titleShift(p), panel.y + 9, title, if (a.dockTitle(p).contains(a.pointer_x, a.pointer_y) or moving == p) theme.ink else theme.muted);
         }
