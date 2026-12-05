@@ -103,14 +103,42 @@ pub const VirtualList = struct {
 
     /// A thin scrollbar at the right edge, shown only when the content overflows.
     pub fn drawScrollbar(self: VirtualList, c: anytype, r: ui.Rect, t: ui.Theme) void {
-        const content = self.contentHeight(r.w);
-        if (content <= r.h) return;
-        const h = @max(24, @divTrunc(r.h * r.h, content));
-        const travel = r.h - h;
-        const y = r.y + @as(i32, @intFromFloat(@round(self.scroll.value / self.maxScroll(r) * @as(f32, @floatFromInt(travel)))));
-        c.pill(.{ .x = r.x + r.w - 6, .y = y, .w = 4, .h = h }, ui.blend(t.panel, t.muted, 0.5));
+        (ScrollIndicator{ .content = self.contentHeight(r.w), .offset = self.scroll.value }).draw(c, r, t);
     }
 };
+
+/// A thin bar at the right of a view scrolled by pixels, showing how much of
+/// its content is in view and where. It shows only when the content overflows.
+pub const ScrollIndicator = struct {
+    /// The height of everything the view scrolls through.
+    content: i32,
+    /// How far the view is scrolled down, in pixels.
+    offset: f32,
+
+    pub fn thumb(self: ScrollIndicator, r: ui.Rect) ?ui.Rect {
+        if (self.content <= r.h) return null;
+        const h = @max(24, @divTrunc(r.h * r.h, self.content));
+        const travel: f32 = @floatFromInt(r.h - h);
+        const fraction = std.math.clamp(self.offset / @as(f32, @floatFromInt(self.content - r.h)), 0, 1);
+        return .{ .x = r.x + r.w - 6, .y = r.y + @as(i32, @intFromFloat(@round(fraction * travel))), .w = 4, .h = h };
+    }
+
+    pub fn draw(self: ScrollIndicator, c: anytype, r: ui.Rect, t: ui.Theme) void {
+        if (self.thumb(r)) |bar| c.pill(bar, ui.blend(t.panel, t.muted, 0.5));
+    }
+};
+
+test "a scroll indicator shows only when content overflows, and spans the view at the ends" {
+    const r = ui.Rect{ .x = 0, .y = 100, .w = 300, .h = 200 };
+    try std.testing.expectEqual(@as(?ui.Rect, null), (ScrollIndicator{ .content = 200, .offset = 0 }).thumb(r));
+    const top = (ScrollIndicator{ .content = 400, .offset = 0 }).thumb(r).?;
+    try std.testing.expectEqual(@as(i32, 100), top.y);
+    try std.testing.expectEqual(@as(i32, 100), top.h);
+    const bottom = (ScrollIndicator{ .content = 400, .offset = 200 }).thumb(r).?;
+    try std.testing.expectEqual(r.y + r.h, bottom.y + bottom.h);
+    // A little overflow still gets a bar long enough to see.
+    try std.testing.expect((ScrollIndicator{ .content = 10_000, .offset = 0 }).thumb(r).?.h >= 24);
+}
 
 test "a grid lays out only the rows in view" {
     const r = ui.Rect{ .x = 10, .y = 20, .w = 400, .h = 200 };
