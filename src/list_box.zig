@@ -2,55 +2,43 @@ const std = @import("std");
 const ui = @import("root.zig");
 
 /// A scrollable list of selectable rows. The owner keeps the items and draws each
-/// row's content inside `rowRect`; the list owns selection, scrolling, and keyboard
-/// behavior. Selection follows focus, as in single-select list boxes on desktops.
+/// row's content inside `rowRect`; the list owns selection, keyboard behavior, and
+/// accessibility, and its `VirtualList` lays out and scrolls only the rows in view.
+/// Selection follows focus, as in single-select list boxes on desktops.
 pub const ListBox = struct {
     name: [:0]const u8,
-    count: usize = 0,
     selected: ?usize = null,
-    row_height: i32 = 52,
-    /// Scroll position in pixels, eased toward `target`.
-    scroll: ui.Transition = .{},
-    target: f32 = 0,
-    padding: i32 = 4,
+    list: ui.VirtualList = .{ .item_height = 52, .padding = 4 },
 
     /// Updates the item count, keeping the selection on an item when possible.
-    pub fn setCount(self: *ListBox, count: usize) void {
-        self.count = count;
-        if (self.selected) |i| self.selected = if (count == 0) null else @min(i, count - 1);
+    pub fn setCount(self: *ListBox, items: usize) void {
+        self.list.count = items;
+        if (self.selected) |i| self.selected = if (items == 0) null else @min(i, items - 1);
     }
 
-    fn contentHeight(self: ListBox) i32 {
-        return @as(i32, @intCast(self.count)) * self.row_height + 2 * self.padding;
-    }
-    fn maxScroll(self: ListBox, r: ui.Rect) f32 {
-        return @floatFromInt(@max(0, self.contentHeight() - r.h));
+    pub fn count(self: ListBox) usize {
+        return self.list.count;
     }
 
     pub fn rowRect(self: ListBox, r: ui.Rect, i: usize) ui.Rect {
-        const y = r.y + self.padding + @as(i32, @intCast(i)) * self.row_height - @as(i32, @intFromFloat(@round(self.scroll.value)));
-        return .{ .x = r.x + self.padding, .y = y, .w = r.w - 2 * self.padding, .h = self.row_height };
+        return self.list.itemRect(r, i);
     }
 
     pub fn hit(self: ListBox, r: ui.Rect, x: i32, y: i32) ?usize {
-        if (!r.contains(x, y)) return null;
-        const offset = y - r.y - self.padding + @as(i32, @intFromFloat(@round(self.scroll.value)));
-        if (offset < 0) return null;
-        const i: usize = @intCast(@divTrunc(offset, self.row_height));
-        return if (i < self.count) i else null;
+        return self.list.hit(r, x, y);
     }
 
     pub fn select(self: *ListBox, r: ui.Rect, i: usize) void {
-        if (i >= self.count) return;
+        if (i >= self.list.count) return;
         self.selected = i;
-        self.reveal(r, i);
+        self.list.reveal(r, i);
     }
 
     /// Up/Down by one, Page Up/Down by a screenful, Home/End to the ends.
     pub fn key(self: *ListBox, r: ui.Rect, k: enum { up, down, page_up, page_down, home, end }) void {
-        if (self.count == 0) return;
-        const last = self.count - 1;
-        const page: usize = @intCast(@max(1, @divTrunc(r.h, self.row_height) - 1));
+        if (self.list.count == 0) return;
+        const last = self.list.count - 1;
+        const page: usize = @intCast(@max(1, @divTrunc(r.h, self.list.item_height) - 1));
         const current = self.selected orelse {
             self.select(r, if (k == .end) last else 0);
             return;
@@ -65,23 +53,12 @@ pub const ListBox = struct {
         });
     }
 
-    /// Scrolls just enough to show row `i` in full.
-    pub fn reveal(self: *ListBox, r: ui.Rect, i: usize) void {
-        const top: f32 = @floatFromInt(@as(i32, @intCast(i)) * self.row_height);
-        const bottom = top + @as(f32, @floatFromInt(self.row_height + 2 * self.padding));
-        if (top < self.target) self.target = top;
-        if (bottom > self.target + @as(f32, @floatFromInt(r.h))) self.target = bottom - @as(f32, @floatFromInt(r.h));
-        self.target = std.math.clamp(self.target, 0, self.maxScroll(r));
-    }
-
-    /// Wheel steps scroll by half a row each.
     pub fn wheel(self: *ListBox, r: ui.Rect, steps: f32) void {
-        self.target = std.math.clamp(self.target - steps * @as(f32, @floatFromInt(self.row_height)) / 2, 0, self.maxScroll(r));
+        self.list.wheel(r, steps);
     }
 
     pub fn advance(self: *ListBox, r: ui.Rect, dt: u64, reduced: bool) bool {
-        self.target = std.math.clamp(self.target, 0, self.maxScroll(r));
-        return self.scroll.advance(self.target, dt, ui.duration.popup, reduced);
+        return self.list.advance(r, dt, reduced);
     }
 
     pub fn node(self: ListBox) ui.AccessibleNode {
@@ -93,9 +70,7 @@ pub const ListBox = struct {
 
     /// The range of rows at least partly inside `r`.
     pub fn visible(self: ListBox, r: ui.Rect) [2]usize {
-        const top: usize = @intFromFloat(@max(0, (self.scroll.value - @as(f32, @floatFromInt(self.padding))) / @as(f32, @floatFromInt(self.row_height))));
-        const rows: usize = @intCast(@divTrunc(r.h, self.row_height) + 2);
-        return .{ @min(top, self.count), @min(top + rows, self.count) };
+        return self.list.visible(r);
     }
 
     /// Paints a row's background for its state. Call before drawing the row's content.
@@ -106,14 +81,8 @@ pub const ListBox = struct {
         } else if (hovered) c.rounded(row, 8, ui.blend(t.panel, t.raised, 0.5));
     }
 
-    /// A thin scrollbar at the right edge, shown only when the content overflows.
     pub fn drawScrollbar(self: ListBox, c: anytype, r: ui.Rect, t: ui.Theme) void {
-        const content = self.contentHeight();
-        if (content <= r.h) return;
-        const h = @max(24, @divTrunc(r.h * r.h, content));
-        const travel = r.h - h;
-        const y = r.y + @as(i32, @intFromFloat(@round(self.scroll.value / self.maxScroll(r) * @as(f32, @floatFromInt(travel)))));
-        c.pill(.{ .x = r.x + r.w - 6, .y = y, .w = 4, .h = h }, ui.blend(t.panel, t.muted, 0.5));
+        self.list.drawScrollbar(c, r, t);
     }
 };
 
@@ -164,29 +133,29 @@ pub const PropertyList = struct {
 
 test "keys move the selection and scrolling keeps it visible" {
     const r = ui.Rect{ .x = 0, .y = 0, .w = 200, .h = 160 };
-    var list = ListBox{ .name = "Clips", .row_height = 40 };
+    var list = ListBox{ .name = "Clips", .list = .{ .item_height = 40, .padding = 4 } };
     list.setCount(10);
     list.key(r, .down);
     try std.testing.expectEqual(@as(?usize, 0), list.selected);
     list.key(r, .end);
     try std.testing.expectEqual(@as(?usize, 9), list.selected);
-    try std.testing.expectEqual(@as(f32, 248), list.target);
+    try std.testing.expectEqual(@as(f32, 248), list.list.target);
     list.key(r, .page_up);
     try std.testing.expectEqual(@as(?usize, 6), list.selected);
     list.key(r, .home);
-    try std.testing.expect(list.selected == 0 and list.target == 0);
+    try std.testing.expect(list.selected == 0 and list.list.target == 0);
     list.setCount(0);
     try std.testing.expect(list.selected == null);
 }
 
 test "hits account for scrolling and wheels clamp to the content" {
     const r = ui.Rect{ .x = 0, .y = 0, .w = 200, .h = 100 };
-    var list = ListBox{ .name = "Clips", .row_height = 40 };
+    var list = ListBox{ .name = "Clips", .list = .{ .item_height = 40, .padding = 4 } };
     list.setCount(5);
     try std.testing.expectEqual(@as(?usize, 1), list.hit(r, 10, 50));
     list.wheel(r, -100);
     while (list.advance(r, 16, false)) {}
-    try std.testing.expectEqual(@as(f32, 108), list.scroll.value);
+    try std.testing.expectEqual(@as(f32, 108), list.list.scroll.value);
     try std.testing.expectEqual(@as(?usize, 4), list.hit(r, 10, 90));
     try std.testing.expect(list.hit(r, 10, 200) == null);
 }

@@ -48,10 +48,10 @@ pub const NumberField = struct {
         for (draft.value(), 0..) |byte, i| if (!std.ascii.isDigit(byte) and !(byte == '-' and i == 0 and self.range.min < 0)) return;
         self.editor = draft;
     }
-    pub fn node(self: NumberField, focus: bool) ui.AccessibleNode {
+    pub fn node(self: *const NumberField, focus: bool) ui.AccessibleNode {
         return .{ .name = self.label, .role = .spin_button, .range = self.range, .increment = @floatFromInt(self.step), .focused = focus and !self.disabled, .disabled = self.disabled };
     }
-    pub fn button(self: NumberField, up: bool) ui.Button {
+    pub fn button(self: *const NumberField, up: bool) ui.Button {
         return .{ .label = if (up) "+" else "−", .disabled = self.disabled or (if (up) self.range.value >= self.range.max else self.range.value <= self.range.min) };
     }
     pub fn editRect(r: ui.Rect) ui.Rect {

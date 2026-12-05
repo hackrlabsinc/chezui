@@ -40,6 +40,8 @@ Capture the actual rendered frame with `nix run .#dev -- --capture preview.png 7
 
 For example, `nix run .#dev -- --capture command.png 1600 1280 dark Command 2 open` captures the open command palette at 2×. Width and height are output pixels; the logical layout in this example is 800 × 640. Captures settle every transition. Set `CHEZUI_CAPTURE_MS=96` to capture 96 ms into one instead; the state `next` steps the segmented control and slider after their first frame.
 
+To check responsiveness, set `CHEZUI_TRACE_INPUT=1`. Each frame then prints how long it spent handling events, drawing, presenting, and updating accessibility, and how far it trails the newest pointer motion.
+
 Motion follows Coss: popups fade from 98% scale in 150 ms, dialogs and sheets take 200 ms, drawers 450 ms, and toasts 500 ms, each with Coss's easing curve. Menus, selects, and comboboxes open instantly, as in Coss.
 
 ## Develop

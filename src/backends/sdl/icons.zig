@@ -6,28 +6,25 @@ const Icon = @import("chezui").Icon;
 
 pub const IconCache = struct {
     renderer: *s.SDL_Renderer,
-    entries: std.ArrayList(Entry) = .empty,
+    textures: std.AutoHashMapUnmanaged(Key, *s.SDL_Texture) = .empty,
 
     const allocator = std.heap.c_allocator;
 
-    const Entry = struct {
-        svg: [*]const u8,
-        size: u32,
-        texture: *s.SDL_Texture,
-    };
+    /// An icon's SVG is embedded once, so its address identifies it.
+    const Key = struct { svg: usize, size: u32 };
 
     pub fn deinit(self: *IconCache) void {
-        for (self.entries.items) |entry| s.SDL_DestroyTexture(entry.texture);
-        self.entries.deinit(allocator);
+        var textures = self.textures.valueIterator();
+        while (textures.next()) |texture| s.SDL_DestroyTexture(texture.*);
+        self.textures.deinit(allocator);
     }
 
     /// The texture for `icon` at `size` pixels square, rasterizing it on first use.
     pub fn get(self: *IconCache, icon: Icon, size: u32) ?*s.SDL_Texture {
-        for (self.entries.items) |entry| {
-            if (entry.svg == icon.svg.ptr and entry.size == size) return entry.texture;
-        }
+        const key = Key{ .svg = @intFromPtr(icon.svg.ptr), .size = size };
+        if (self.textures.get(key)) |texture| return texture;
         const texture = self.rasterize(icon, size) catch return null;
-        self.entries.append(allocator, .{ .svg = icon.svg.ptr, .size = size, .texture = texture }) catch {
+        self.textures.put(allocator, key, texture) catch {
             s.SDL_DestroyTexture(texture);
             return null;
         };

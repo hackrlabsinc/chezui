@@ -114,6 +114,7 @@ pub const Component = enum {
     sidebar,
     table,
     kbd,
+    icon,
     avatar,
     separator,
     toolbar,
@@ -172,6 +173,7 @@ pub const Component = enum {
             .sidebar => "Sidebar",
             .table => "Table",
             .kbd => "Kbd",
+            .icon => "Icon",
             .avatar => "Avatar",
             .separator => "Separator",
             .toolbar => "Toolbar",
@@ -453,6 +455,11 @@ pub const OtpField = @import("otp.zig").OtpField;
 
 pub const Popover = @import("floating.zig").Popover;
 pub const ListBox = @import("list_box.zig").ListBox;
+pub const VirtualList = @import("virtual_list.zig").VirtualList;
+
+test {
+    _ = @import("virtual_list.zig");
+}
 pub const PropertyList = @import("list_box.zig").PropertyList;
 pub const fitText = @import("list_box.zig").fitText;
 test {

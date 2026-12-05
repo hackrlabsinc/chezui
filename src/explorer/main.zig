@@ -118,7 +118,7 @@ const App = struct {
     calendar: ui.Calendar = .{ .cursor = demo_today, .today = demo_today },
     date_picker: ui.DatePicker = .{ .calendar = .{ .cursor = demo_today, .today = demo_today } },
     date_hover: ?ui.Date = null,
-    clips: ui.ListBox = .{ .name = "Clips", .count = clip_names.len, .selected = 0 },
+    clips: ui.ListBox = .{ .name = "Clips", .selected = 0, .list = .{ .item_height = 52, .padding = 4, .count = clip_names.len } },
     clip_hover: ?usize = null,
     thumbnails: [clip_names.len]?*s.SDL_Texture = @splat(null),
     date_name: [40]u8 = undefined,
@@ -174,6 +174,17 @@ const App = struct {
     frames: ui.NumberField = ui.NumberField.init("Frame offset", -120, 120, 12, 2) catch unreachable,
     field: ui.Input(256) = ui.Input(256).init("Rough cut") catch unreachable,
     notes: ui.Textarea(4096) = ui.Textarea(4096).init("Hold on the wide shot.\nCut to the interview.") catch unreachable,
+    /// The Icon page: a search over every Lucide icon, shown in a virtual grid.
+    icon_query: ui.Input(256) = .{},
+    /// Indexes into `ui.Icon.lucide.all` that match the search, rebuilt when it changes.
+    icon_matches: [ui.Icon.lucide.all.len]u16 = undefined,
+    icon_revision: ?u32 = null,
+    icon_grid: ui.VirtualList = .{ .item_height = 80, .min_item_width = 96 },
+    /// Each name's fitted length at `icon_label_width`, or `unfitted`.
+    icon_labels: [ui.Icon.lucide.all.len]u8 = @splat(unfitted),
+    icon_label_width: i32 = 0,
+    icon_hover: ?usize = null,
+    copied_icon: ?usize = null,
     keyboard_focus: bool = true,
     first_row: usize = 0,
     tabs: ui.Tabs = ui.Tabs.init("Clip inspector", &.{ .{ .label = "Video" }, .{ .label = "Audio" }, .{ .label = "Metadata" } }) catch unreachable,
@@ -200,6 +211,122 @@ const App = struct {
 
     const panel_titles = [_][:0]const u8{ "Frame size", "Sample rate", "Source file" };
     const panel_values = [_][:0]const u8{ "3840 × 2160", "48,000 Hz", "interview-01.mov" };
+    const icon_size = 24;
+    const unfitted = std.math.maxInt(u8);
+
+    /// The Icon page's grid of matching icons, below the search field.
+    fn iconGrid(a: *const App) Rect {
+        const top = 330;
+        // Ends clear of the key hints at the bottom of the window.
+        return .{ .x = 240, .y = top, .w = @min(608, a.width - 264), .h = @max(0, a.height - top - 64) };
+    }
+
+    /// Whether a Lucide name matches the search. Spaces match the names' dashes.
+    fn iconMatches(a: *const App, name: []const u8) bool {
+        const query = std.mem.trim(u8, a.icon_query.value(), " ");
+        if (query.len == 0) return true;
+        if (query.len > name.len) return false;
+        var start: usize = 0;
+        while (start + query.len <= name.len) : (start += 1) {
+            const matched = for (query, 0..) |q, i| {
+                const want = if (q == ' ') '-' else std.ascii.toLower(q);
+                if (name[start + i] != want) break false;
+            } else true;
+            if (matched) return true;
+        }
+        return false;
+    }
+
+    /// Rebuilds the matching icons when the search has changed since the last call.
+    fn refreshIcons(a: *App) void {
+        if (a.icon_revision == a.icon_query.revision) return;
+        a.icon_revision = a.icon_query.revision;
+        var n: usize = 0;
+        for (ui.Icon.lucide.all, 0..) |entry, i| {
+            if (!a.iconMatches(entry.name)) continue;
+            a.icon_matches[n] = @intCast(i);
+            n += 1;
+        }
+        a.icon_grid.count = n;
+        a.icon_grid.reset();
+        a.icon_hover = null;
+    }
+
+    fn iconMatchList(a: *const App) []const u16 {
+        return a.icon_matches[0..a.icon_grid.count];
+    }
+
+    /// The icon under (x, y), as an index into `ui.Icon.lucide.all`.
+    fn iconAt(a: *const App, x: i32, y: i32) ?usize {
+        if (kinds[a.page] != .icon) return null;
+        const n = a.icon_grid.hit(a.iconGrid(), x, y) orelse return null;
+        return a.iconMatchList()[n];
+    }
+
+    /// Copies the Zig expression for icon `i`, such as `ui.Icon.lucide.arrow_left`.
+    fn copyIcon(a: *App, i: usize) void {
+        var ident: [64]u8 = undefined;
+        const name = ui.Icon.lucide.all[i].name;
+        if (name.len > ident.len) return;
+        for (name, 0..) |ch, j| ident[j] = if (ch == '-') '_' else ch;
+        const id = ident[0..name.len];
+        var text: [96]u8 = undefined;
+        const expression = if (std.zig.isValidId(id))
+            std.fmt.bufPrint(&text, "ui.Icon.lucide.{s}", .{id})
+        else
+            std.fmt.bufPrint(&text, "ui.Icon.lucide.@\"{s}\"", .{id});
+        copyText(expression catch return);
+        a.copied_icon = i;
+    }
+
+    fn drawIcons(a: *App, c: Canvas, theme: ui.Theme) void {
+        const grid = a.iconGrid();
+        var heading: [64]u8 = undefined;
+        c.text(240, 298, std.fmt.bufPrint(&heading, "{d} icons from Lucide {s}", .{ a.icon_grid.count, ui.Icon.lucide.version }) catch "", theme.muted);
+        if (a.copied_icon) |i| {
+            var note: [96]u8 = undefined;
+            const text = std.fmt.bufPrint(&note, "Copied {s}", .{ui.Icon.lucide.all[i].name}) catch "";
+            c.text(grid.x + grid.w - c.measure(text), 298, text, theme.muted);
+        }
+        const clipped = c.clipTo(grid);
+        defer clipped.unclip(c);
+        const range = a.icon_grid.visible(grid);
+        for (a.iconMatchList()[range[0]..range[1]], range[0]..) |i, n| {
+            const entry = ui.Icon.lucide.all[i];
+            const cell = a.icon_grid.itemRect(grid, n);
+            if (a.icon_hover == i) clipped.rounded(.{ .x = cell.x + 2, .y = cell.y + 2, .w = cell.w - 4, .h = cell.h - 4 }, 8, theme.raised);
+            clipped.icon(entry.icon, .{ .x = cell.x + @divTrunc(cell.w - icon_size, 2), .y = cell.y + 14, .w = icon_size, .h = icon_size }, theme.ink);
+            var label: [72]u8 = undefined;
+            const text = std.fmt.bufPrintSentinel(&label, "{s}", .{a.iconLabel(clipped, i, cell.w - 10)}, 0) catch "";
+            clipped.centerSized(.{ .x = cell.x, .y = cell.y + 46, .w = cell.w, .h = 20 }, text, theme.muted, 11);
+        }
+        a.icon_grid.drawScrollbar(clipped, grid, theme);
+    }
+
+    /// Icon `i`'s name, shortened to fit `width` at 11 points. Fitting measures text,
+    /// so each name's fitted length is kept until the width changes.
+    fn iconLabel(a: *App, c: Canvas, i: usize, width: i32) []const u8 {
+        if (width != a.icon_label_width) {
+            a.icon_labels = @splat(unfitted);
+            a.icon_label_width = width;
+        }
+        const name = ui.Icon.lucide.all[i].name;
+        if (a.icon_labels[i] == unfitted) {
+            var buffer: [64]u8 = undefined;
+            // fitText measures at 14 points.
+            const fitted = ui.fitText(c, name, @divTrunc(width * 14, 11), &buffer);
+            a.icon_labels[i] = @intCast(if (fitted.ptr == name.ptr) name.len else fitted.len - "…".len);
+        }
+        const kept = a.icon_labels[i];
+        if (kept == name.len) return name;
+        const Static = struct {
+            var buffer: [64]u8 = undefined;
+        };
+        @memcpy(Static.buffer[0..kept], name[0..kept]);
+        @memcpy(Static.buffer[kept..][0.."…".len], "…");
+        return Static.buffer[0 .. kept + "…".len];
+    }
+
     fn clearFilter(a: *App) void {
         a.filter.editor = .{};
         a.filter.focus = .entry;
@@ -412,7 +539,7 @@ const App = struct {
         return active;
     }
 
-    fn actionPage(a: App) bool {
+    fn actionPage(a: *const App) bool {
         return switch (kinds[a.page]) {
             .button, .toggle, .toggle_group => true,
             else => false,
@@ -430,10 +557,10 @@ const App = struct {
         return y < 52 and !a.themeRect().contains(x, y);
     }
 
-    fn themeRect(a: App) Rect {
+    fn themeRect(a: *const App) Rect {
         return .{ .x = a.width - 172, .y = 16, .w = 148, .h = 32 };
     }
-    fn disclosurePage(a: App) bool {
+    fn disclosurePage(a: *const App) bool {
         return kinds[a.page] == .accordion or kinds[a.page] == .collapsible;
     }
     fn sections(a: *const App) []const ui.Collapsible {
@@ -479,7 +606,7 @@ const App = struct {
         return h;
     }
 
-    fn capacity(a: App) usize {
+    fn capacity(a: *const App) usize {
         return @min(kinds.len, @as(usize, @intCast(@max(1, @divFloor(a.height - 120, 40)))));
     }
     fn revealPage(a: *App) void {
@@ -487,7 +614,7 @@ const App = struct {
         if (a.page < a.first_row) a.first_row = a.page;
         if (a.page >= a.first_row + a.capacity()) a.first_row = a.page + 1 - a.capacity();
     }
-    fn row(a: App, i: usize) Rect {
+    fn row(a: *const App, i: usize) Rect {
         if (i < a.first_row or i >= a.first_row + a.capacity()) return .{ .x = 0, .y = 0, .w = 0, .h = 0 };
         return .{ .x = 16, .y = 120 + @as(i32, @intCast(i - a.first_row)) * 40, .w = 184, .h = 36 };
     }
@@ -498,7 +625,7 @@ const App = struct {
             else => false,
         };
     }
-    fn specimen(a: App) Rect {
+    fn specimen(a: *const App) Rect {
         if (kinds[a.page] == .sidebar or kinds[a.page] == .scroll_area or kinds[a.page] == .table) return .{ .x = 256, .y = 200, .w = @min(if (kinds[a.page] == .table) @as(i32, 480) else 240, a.width - 280), .h = 128 };
         if (kinds[a.page] == .calendar) {
             // The grid grows and shrinks with the month's weeks, as Coss's does.
@@ -541,7 +668,7 @@ const App = struct {
             .badge => 76,
             .button, .toggle, .dialog, .alert_dialog, .sheet, .drawer, .command => 118,
             .toggle_group => 212,
-            .form, .fieldset, .field, .input_group, .otp_field, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
+            .form, .fieldset, .field, .input_group, .otp_field, .number_field, .textarea, .input, .label, .icon, .tabs, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
         };
         const h: i32 = switch (kinds[a.page]) {
             .toast, .tooltip, .popover, .preview_card => 38,
@@ -559,26 +686,27 @@ const App = struct {
             .progress => 8,
             .badge => 28,
             .segmented_control, .button, .toggle, .toggle_group, .dialog, .alert_dialog, .sheet, .drawer, .command => 38,
-            .form, .fieldset, .field, .input_group, .otp_field, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
+            .form, .fieldset, .field, .input_group, .otp_field, .number_field, .textarea, .input, .label, .icon, .tabs, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
         };
         return .{ .x = @min(a.width - 48, 824) - w, .y = 224 - @divTrunc(h, 2), .w = w, .h = h };
     }
-    fn choicePage(a: App) bool {
+    fn choicePage(a: *const App) bool {
         return kinds[a.page] == .radio_group or kinds[a.page] == .checkbox_group;
     }
-    fn rangePage(a: App) bool {
+    fn rangePage(a: *const App) bool {
         return kinds[a.page] == .slider or kinds[a.page] == .meter;
     }
-    fn textPage(a: App) bool {
-        return kinds[a.page] == .input or kinds[a.page] == .label or kinds[a.page] == .textarea or kinds[a.page] == .number_field or kinds[a.page] == .input_group or kinds[a.page] == .field or kinds[a.page] == .otp_field;
+    fn textPage(a: *const App) bool {
+        return kinds[a.page] == .input or kinds[a.page] == .label or kinds[a.page] == .icon or kinds[a.page] == .textarea or kinds[a.page] == .number_field or kinds[a.page] == .input_group or kinds[a.page] == .field or kinds[a.page] == .otp_field;
     }
-    fn fieldLabel(a: App) ui.Label {
+    fn fieldLabel(a: *const App) ui.Label {
         if (kinds[a.page] == .otp_field) return .{ .text = "Verification code" };
         if (kinds[a.page] == .field) return a.export_name.label;
         if (kinds[a.page] == .input_group) return a.filter.label;
+        if (kinds[a.page] == .icon) return .{ .text = "Search icons" };
         return .{ .text = if (kinds[a.page] == .number_field) a.frames.label else if (kinds[a.page] == .input) "Sequence name" else if (kinds[a.page] == .textarea) "Edit notes" else "Clip name" };
     }
-    fn labelRect(a: App) Rect {
+    fn labelRect(a: *const App) Rect {
         const r = a.specimen();
         return .{ .x = r.x, .y = r.y - 29, .w = r.w, .h = 24 };
     }
@@ -611,7 +739,7 @@ const App = struct {
         if (theme.relief) c.shadow(surface, 12, 4, 3, theme);
         c.rounded(surface, 12, theme.panel);
         if (kinds[a.page] != .list_box and kinds[a.page] != .property_list and kinds[a.page] != .table and kinds[a.page] != .scroll_area and kinds[a.page] != .sidebar and kinds[a.page] != .calendar and !a.containerPage() and kinds[a.page] != .alert and !a.textPage() and !a.disclosurePage() and kinds[a.page] != .tabs and kinds[a.page] != .fieldset and kinds[a.page] != .form) c.text(260, 214, switch (kinds[a.page]) {
-            .form, .fieldset, .field, .input_group, .otp_field, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible => unreachable,
+            .form, .fieldset, .field, .input_group, .otp_field, .number_field, .textarea, .input, .label, .icon, .tabs, .accordion, .collapsible => unreachable,
             .switch_control => "Show guides",
             .select => a.preview_scale.name,
             .autocomplete, .combobox => a.suggestions().picker.name,
@@ -754,13 +882,14 @@ const App = struct {
                     c.text(b.x + b.w + 16, b.y + 10, "Preset created", theme.ink);
                 }
             },
-            .input_group, .otp_field, .number_field, .textarea, .input, .label => {
+            .input_group, .otp_field, .number_field, .textarea, .input, .label, .icon => {
                 a.fieldLabel().draw(c, a.labelRect(), theme);
                 if (kinds[a.page] != .otp_field and a.focus == .specimen and a.keyboard_focus) {
                     const r = a.specimen();
                     c.rounded(.{ .x = r.x - 2, .y = r.y - 2, .w = r.w + 4, .h = r.h + 4 }, 10, theme.ring);
                 }
-                if (kinds[a.page] == .otp_field) a.otp.draw(c, a.specimen(), theme, a.focus == .specimen) else if (kinds[a.page] == .input_group) a.filter.draw(c, a.specimen(), theme, a.focus == .specimen, a.keyboard_focus, a.hover[0]) else if (kinds[a.page] == .number_field) a.frames.drawHovered(c, a.specimen(), theme, a.focus == .specimen, &a.hover) else if (kinds[a.page] == .textarea) a.notes.draw(c, a.specimen(), theme, a.focus == .specimen) else a.field.draw(c, a.specimen(), theme, a.focus == .specimen);
+                if (kinds[a.page] == .otp_field) a.otp.draw(c, a.specimen(), theme, a.focus == .specimen) else if (kinds[a.page] == .input_group) a.filter.draw(c, a.specimen(), theme, a.focus == .specimen, a.keyboard_focus, a.hover[0]) else if (kinds[a.page] == .number_field) a.frames.drawHovered(c, a.specimen(), theme, a.focus == .specimen, &a.hover) else if (kinds[a.page] == .textarea) a.notes.draw(c, a.specimen(), theme, a.focus == .specimen) else if (kinds[a.page] == .icon) a.icon_query.draw(c, a.specimen(), theme, a.focus == .specimen) else a.field.draw(c, a.specimen(), theme, a.focus == .specimen);
+                if (kinds[a.page] == .icon) a.drawIcons(c, theme);
             },
             .tabs => {
                 a.tabs.draw(c, a.specimen(), theme, a.focus == .specimen and !a.panel_focus, &a.hover);
@@ -832,7 +961,7 @@ const App = struct {
                 c.text(x, 374, label, theme.ink);
             }
         }
-        c.text(240, a.height - 38, if (kinds[a.page] == .number_field) "↑ ↓   Step by 2       Enter   Apply       Esc   Revert" else if (kinds[a.page] == .textarea) "Enter   New line       ↑ ↓   Move caret       Tab   Leave field" else "Tab   Focus       ↑ ↓   Browse       Space   Activate", theme.muted);
+        c.text(240, a.height - 38, if (kinds[a.page] == .number_field) "↑ ↓   Step by 2       Enter   Apply       Esc   Revert" else if (kinds[a.page] == .textarea) "Enter   New line       ↑ ↓   Move caret       Tab   Leave field" else if (kinds[a.page] == .icon) "Type   Search       Click   Copy its Zig name" else "Tab   Focus       ↑ ↓   Browse       Space   Activate", theme.muted);
         if (kinds[a.page] == .select) {
             var popup_canvas = c;
             popup_canvas.opacity = a.preview_scale.reveal.value;
@@ -1152,7 +1281,7 @@ const App = struct {
                     a.panel_focus = false;
                 },
                 .card, .frame, .empty, .group, .spinner, .skeleton, .kbd, .avatar, .separator, .alert, .progress, .badge => {},
-                .textarea, .input, .label, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => {},
+                .textarea, .input, .label, .icon, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => {},
             }
         }
     }
@@ -1362,7 +1491,7 @@ const App = struct {
                 }
                 return;
             }
-            const editor = if (kinds[a.page] == .form) &a.preset.fieldset.fields[a.preset.fieldset.current].editor else if (kinds[a.page] == .fieldset) &a.credits.fields[a.credits.current].editor else if (kinds[a.page] == .field) &a.export_name.editor else if (kinds[a.page] == .input_group) &a.filter.editor else &a.field;
+            const editor = if (kinds[a.page] == .form) &a.preset.fieldset.fields[a.preset.fieldset.current].editor else if (kinds[a.page] == .fieldset) &a.credits.fields[a.credits.current].editor else if (kinds[a.page] == .field) &a.export_name.editor else if (kinds[a.page] == .input_group) &a.filter.editor else if (kinds[a.page] == .icon) &a.icon_query else &a.field;
             _ = a.editKey(editor, code);
             return;
         }
@@ -1513,12 +1642,12 @@ const App = struct {
                 .checkbox_group => {
                     if (activate) _ = a.overlays.activate(a.overlays.cursor) else _ = a.overlays.move(!back, true);
                 },
-                .list_box, .property_list, .autocomplete, .combobox, .select, .form, .fieldset, .field, .input_group, .otp_field, .number_field, .textarea, .input, .label, .tabs, .accordion, .collapsible, .card, .frame, .empty, .group, .spinner, .skeleton, .kbd, .avatar, .separator, .alert, .progress, .badge, .slider, .meter => {},
+                .list_box, .property_list, .autocomplete, .combobox, .select, .form, .fieldset, .field, .input_group, .otp_field, .number_field, .textarea, .input, .label, .icon, .tabs, .accordion, .collapsible, .card, .frame, .empty, .group, .spinner, .skeleton, .kbd, .avatar, .separator, .alert, .progress, .badge, .slider, .meter => {},
             },
         }
     }
 
-    fn interactive(a: App) bool {
+    fn interactive(a: *const App) bool {
         return switch (kinds[a.page]) {
             .card, .frame, .empty, .group, .spinner, .skeleton, .kbd, .avatar, .separator, .alert, .progress, .badge, .meter => false,
             .slider => !a.opacity.disabled,
@@ -1672,6 +1801,7 @@ const ExplorerAccess = struct {
     form_result: ?*access.Node = null,
     nav_count: usize = 0,
     entry_name: [64]u8 = undefined,
+    icon_results: [32]u8 = undefined,
     modal: ?*access.Node = null,
     command_count: usize = 0,
     command_nodes: [3]*access.Node = undefined,
@@ -1981,13 +2111,17 @@ const ExplorerAccess = struct {
                 access.editor(a.children[1], &app.filter.editor, false);
                 const button = app.filter.action.node(focused and app.filter.focus == .action);
                 if (changed) a.children[2] = access.add(a.specimen.?, button, control_id + 2) else access.update(a.children[2], button);
-            } else if (kinds[app.page] == .otp_field) access.editor(a.children[1], &app.otp.editor, false) else if (kinds[app.page] == .textarea) access.editor(a.children[1], &app.notes, true) else access.editor(a.children[1], &app.field, false);
+            } else if (kinds[app.page] == .otp_field) access.editor(a.children[1], &app.otp.editor, false) else if (kinds[app.page] == .textarea) access.editor(a.children[1], &app.notes, true) else if (kinds[app.page] == .icon) access.editor(a.children[1], &app.icon_query, false) else access.editor(a.children[1], &app.field, false);
+            if (kinds[app.page] == .icon) {
+                const results = ui.AccessibleNode{ .name = std.fmt.bufPrintSentinel(&a.icon_results, "{d} icons", .{app.icon_grid.count}, 0) catch "", .role = .label, .disabled = false, .focused = false };
+                if (changed) a.children[2] = access.add(a.specimen.?, results, 0) else access.update(a.children[2], results);
+            }
         }
         const count = switch (kinds[app.page]) {
             .calendar => @as(usize, app.calendar.cursor.daysInMonth()),
             .date_picker => if (app.date_picker.opened) @as(usize, app.date_picker.calendar.cursor.daysInMonth()) else 0,
             .sidebar => app.sidebar.count(),
-            .list_box => app.clips.count,
+            .list_box => app.clips.count(),
             .property_list => clip_properties.len,
             .scroll_area => app.scroll.visible,
             .toolbar => app.tools.items.len,
@@ -2081,7 +2215,7 @@ const ExplorerAccess = struct {
             app.focus = .appearance;
         } else if ((kinds[app.page] == .toolbar or kinds[app.page] == .breadcrumb or kinds[app.page] == .pagination) and id > control_id and id <= control_id + 3) {
             app.navAction(id - control_id - 1);
-        } else if (kinds[app.page] == .list_box and id > control_id and id <= control_id + app.clips.count) {
+        } else if (kinds[app.page] == .list_box and id > control_id and id <= control_id + app.clips.count()) {
             app.focus = .specimen;
             app.clips.select(app.specimen(), id - control_id - 1);
         } else if (kinds[app.page] == .sidebar and id > control_id and id <= control_id + app.sidebar.count()) {
@@ -2246,6 +2380,13 @@ pub fn main(init: std.process.Init) !void {
     var last_cursor: ?*s.SDL_Cursor = null;
     var last_row: ?usize = null;
     const trace_frames = s.SDL_getenv("CHEZUI_TRACE_FRAMES") != null;
+    // Prints how far each presented frame trails the newest pointer motion in it,
+    // and where the frame's time went.
+    const trace_input = s.SDL_getenv("CHEZUI_TRACE_INPUT") != null;
+    var newest_motion_ns: u64 = 0;
+    var events_since_present: u32 = 0;
+    var handle_ns: u64 = 0;
+    var draw_ns: u64 = 0;
     const motion = s.SDL_getenv("CHEZUI_REDUCED_MOTION");
     app.reduced_motion = motion != null and std.mem.eql(u8, std.mem.span(motion), "1");
     // Captures settle every transition unless CHEZUI_CAPTURE_MS asks for a frame partway through.
@@ -2394,9 +2535,19 @@ pub fn main(init: std.process.Init) !void {
             dirty = dirty or !std.meta.eql(old.position, app.scroll.position) or !std.meta.eql(old.bar, app.scroll.bar);
         }
         if (kinds[app.page] == .list_box) {
-            const old = app.clips.scroll.value;
+            const old = app.clips.list.scroll.value;
             animating = app.clips.advance(app.specimen(), now - previous, instant) or animating;
-            dirty = dirty or old != app.clips.scroll.value;
+            dirty = dirty or old != app.clips.list.scroll.value;
+        }
+        if (kinds[app.page] == .icon) {
+            app.refreshIcons();
+            const old = app.icon_grid.scroll.value;
+            animating = app.icon_grid.advance(app.iconGrid(), now - previous, instant) or animating;
+            if (old != app.icon_grid.scroll.value) {
+                // The grid moved under a resting pointer.
+                app.icon_hover = app.iconAt(app.pointer_x, app.pointer_y);
+                dirty = true;
+            }
         }
         if (kinds[app.page] == .sidebar) {
             const old = app.sidebar.open.value;
@@ -2473,7 +2624,9 @@ pub fn main(init: std.process.Init) !void {
         dirty = dirty or !std.mem.eql(f32, &before, &app.hover);
         previous = now;
         const present = dirty and (capture or last_present == 0 or now - last_present >= 16);
+        const draw_start = s.SDL_GetTicksNS();
         if (present) app.draw(canvas);
+        draw_ns += s.SDL_GetTicksNS() - draw_start;
         if (capture) {
             capture_ready = true;
             if (capture_ms) |ms| if (virtual_now - 1000 < ms) {
@@ -2488,9 +2641,21 @@ pub fn main(init: std.process.Init) !void {
             return;
         }
         if (present) {
+            const present_start = s.SDL_GetTicksNS();
             if (!s.SDL_RenderPresent(renderer)) return sdlError();
-            if (trace_frames) std.debug.print("present {d}\n", .{now});
+            const present_ns = s.SDL_GetTicksNS() - present_start;
+            const sync_start = s.SDL_GetTicksNS();
             if (accessibility) |*a| a.sync(&app, s.SDL_GetWindowFlags(window) & s.SDL_WINDOW_INPUT_FOCUS != 0);
+            const sync_ns = s.SDL_GetTicksNS() - sync_start;
+            if (trace_input) std.debug.print("frame handle-us {d} draw-us {d} present-us {d} sync-us {d}\n", .{ handle_ns / 1000, draw_ns / 1000, present_ns / 1000, sync_ns / 1000 });
+            handle_ns = 0;
+            draw_ns = 0;
+            if (trace_frames) std.debug.print("present {d}\n", .{now});
+            if (trace_input and newest_motion_ns != 0) {
+                std.debug.print("input-lag-us {d} events {d}\n", .{ (s.SDL_GetTicksNS() - newest_motion_ns) / 1000, events_since_present });
+                newest_motion_ns = 0;
+            }
+            events_since_present = 0;
             dirty = false;
             last_present = now;
         }
@@ -2505,280 +2670,299 @@ pub fn main(init: std.process.Init) !void {
             if (s.SDL_WaitEventTimeout(&event, 32)) break;
         }
         if (!animating) previous = s.SDL_GetTicks();
-        dirty = dirty or switch (event.type) {
-            s.SDL_EVENT_WINDOW_EXPOSED, s.SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED, s.SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED, s.SDL_EVENT_WINDOW_FOCUS_GAINED, s.SDL_EVENT_WINDOW_FOCUS_LOST, s.SDL_EVENT_USER, s.SDL_EVENT_KEY_DOWN, s.SDL_EVENT_KEY_UP, s.SDL_EVENT_MOUSE_BUTTON_DOWN, s.SDL_EVENT_MOUSE_BUTTON_UP => true,
-            else => false,
-        };
-        switch (event.type) {
-            s.SDL_EVENT_MOUSE_WHEEL => if (kinds[app.page] == .list_box and app.specimen().contains(app.pointer_x, app.pointer_y) and event.wheel.y != 0) {
-                app.clips.wheel(app.specimen(), event.wheel.y);
-                dirty = true;
-            } else if (kinds[app.page] == .scroll_area and app.specimen().contains(app.pointer_x, app.pointer_y) and event.wheel.y != 0) {
-                app.scroll.scroll(event.wheel.y < 0, 1);
-                dirty = true;
-            } else if (!app.currentDialog().opened and app.pointer_x >= 0 and app.pointer_x < 212 and event.wheel.y != 0) {
-                const old = app.first_row;
-                app.first_row = if (event.wheel.y > 0) old -| 1 else @min(old + 1, kinds.len - app.capacity());
-                dirty = dirty or old != app.first_row;
-            },
-            s.SDL_EVENT_MOUSE_MOTION => if (s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
-                const visible = app.floatVisible();
-                const was_over = app.specimen().contains(app.pointer_x, app.pointer_y);
-                _ = app.pointer(@intFromFloat(@floor(event.motion.x)), @intFromFloat(@floor(event.motion.y)));
-                if (app.window_controls.point(app.wordmark(), app.pointer_x, app.pointer_y)) {
-                    if (surface.windowControls()) |bounds| app.window_controls.bounds = bounds;
-                    surface.showWindowControls(app.window_controls.hovered, app.reduced_motion);
+        // Handle everything queued before the next frame, so a burst of pointer
+        // motion costs one frame instead of falling behind.
+        var pending = true;
+        const handle_start = s.SDL_GetTicksNS();
+        defer handle_ns += s.SDL_GetTicksNS() - handle_start;
+        while (pending) : (pending = s.SDL_PollEvent(&event)) {
+            events_since_present += 1;
+            dirty = dirty or switch (event.type) {
+                s.SDL_EVENT_WINDOW_EXPOSED, s.SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED, s.SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED, s.SDL_EVENT_WINDOW_FOCUS_GAINED, s.SDL_EVENT_WINDOW_FOCUS_LOST, s.SDL_EVENT_USER, s.SDL_EVENT_KEY_DOWN, s.SDL_EVENT_KEY_UP, s.SDL_EVENT_MOUSE_BUTTON_DOWN, s.SDL_EVENT_MOUSE_BUTTON_UP => true,
+                else => false,
+            };
+            switch (event.type) {
+                s.SDL_EVENT_MOUSE_WHEEL => if (kinds[app.page] == .list_box and app.specimen().contains(app.pointer_x, app.pointer_y) and event.wheel.y != 0) {
+                    app.clips.wheel(app.specimen(), event.wheel.y);
                     dirty = true;
-                }
-                if (app.context_hold) |hold| if (@abs(hold.x - app.pointer_x) > 6 or @abs(hold.y - app.pointer_y) > 6) {
-                    app.context_hold = null;
-                };
-                if (!was_over and app.specimen().contains(app.pointer_x, app.pointer_y)) app.hint_dismissed = false;
-                dirty = dirty or visible != app.floatVisible();
-                if (app.menuPage() and app.actions_menu.anchor != null) {
-                    for (app.actions_menu.labels, 0..) |_, i| if (app.actions_menu.row(app.viewport(), i).contains(app.pointer_x, app.pointer_y)) {
-                        dirty = dirty or app.actions_menu.active != i;
-                        app.actions_menu.active = i;
-                        break;
+                } else if (kinds[app.page] == .icon and app.iconGrid().contains(app.pointer_x, app.pointer_y) and event.wheel.y != 0) {
+                    app.icon_grid.wheel(app.iconGrid(), event.wheel.y);
+                    dirty = true;
+                } else if (kinds[app.page] == .scroll_area and app.specimen().contains(app.pointer_x, app.pointer_y) and event.wheel.y != 0) {
+                    app.scroll.scroll(event.wheel.y < 0, 1);
+                    dirty = true;
+                } else if (!app.currentDialog().opened and app.pointer_x >= 0 and app.pointer_x < 212 and event.wheel.y != 0) {
+                    const old = app.first_row;
+                    app.first_row = if (event.wheel.y > 0) old -| 1 else @min(old + 1, kinds.len - app.capacity());
+                    dirty = dirty or old != app.first_row;
+                },
+                s.SDL_EVENT_MOUSE_MOTION => if (s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
+                    newest_motion_ns = event.motion.timestamp;
+                    const visible = app.floatVisible();
+                    const was_over = app.specimen().contains(app.pointer_x, app.pointer_y);
+                    _ = app.pointer(@intFromFloat(@floor(event.motion.x)), @intFromFloat(@floor(event.motion.y)));
+                    if (app.window_controls.point(app.wordmark(), app.pointer_x, app.pointer_y)) {
+                        if (surface.windowControls()) |bounds| app.window_controls.bounds = bounds;
+                        surface.showWindowControls(app.window_controls.hovered, app.reduced_motion);
+                        dirty = true;
+                    }
+                    if (app.context_hold) |hold| if (@abs(hold.x - app.pointer_x) > 6 or @abs(hold.y - app.pointer_y) > 6) {
+                        app.context_hold = null;
                     };
-                }
-                if (app.drawer.drag_start != null) {
-                    app.drawer.move(app.pointer_y);
-                    dirty = true;
-                }
-                if (app.text_drag) {
-                    const field = app.textBounds();
-                    const x = std.math.clamp(app.pointer_x, field.x, field.x + field.w - 1);
-                    // Above or below a single-line field selects to its start or end.
-                    const y = std.math.clamp(app.pointer_y, field.y, field.y + field.h - 1);
-                    _ = app.placeText(canvas, if (kinds[app.page] != .textarea and app.pointer_y < field.y) field.x else if (kinds[app.page] != .textarea and app.pointer_y >= field.y + field.h) field.x + field.w - 1 else x, y, true, 1);
-                    dirty = true;
-                }
-                if (app.scroll.grab != null) {
-                    app.scroll.drag(app.specimen(), app.pointer_y);
-                    dirty = true;
-                }
-                if (kinds[app.page] == .select) if (app.preview_scale.hit(app.preview_scale.popup(app.specimen(), app.height - 8), app.pointer_x, app.pointer_y)) |i| {
-                    dirty = dirty or i != app.preview_scale.active;
-                    app.preview_scale.active = i;
-                };
-                if (kinds[app.page] == .list_box) {
-                    const over = app.clips.hit(app.specimen(), app.pointer_x, app.pointer_y);
-                    dirty = dirty or !std.meta.eql(over, app.clip_hover);
-                    app.clip_hover = over;
-                }
-                if (app.datePage()) {
-                    const shown = kinds[app.page] == .calendar or app.date_picker.opened;
-                    const over = if (shown) app.dateGrid().hit(app.dateBounds(), app.pointer_x, app.pointer_y) else null;
-                    dirty = dirty or !std.meta.eql(over, app.date_hover);
-                    app.date_hover = over;
-                }
-                // Hovering a suggestion highlights it as the arrow keys do, so Enter accepts it.
-                if (app.suggestionPage()) if (app.suggestions().view().hit(app.suggestions().popup(app.specimen(), app.height - 8), app.pointer_x, app.pointer_y)) |i| {
-                    dirty = dirty or i != app.suggestions().cursor or !app.browsing_suggestions;
-                    app.suggestions().cursor = i;
-                    app.browsing_suggestions = true;
-                };
-                if (kinds[app.page] == .slider) {
-                    const old = app.opacity.range.value;
-                    app.opacity.drag(app.specimen(), app.pointer_x);
-                    dirty = dirty or old != app.opacity.range.value;
-                }
-            },
-            s.SDL_EVENT_WINDOW_MOUSE_LEAVE => {
-                if (app.window_controls.leave()) {
-                    surface.showWindowControls(false, app.reduced_motion);
-                    dirty = true;
-                }
-                app.date_hover = null;
-                const visible = app.floatVisible();
-                _ = app.pointer(-1, -1);
-                dirty = dirty or visible != app.floatVisible();
-            },
-            s.SDL_EVENT_QUIT => return,
-            s.SDL_EVENT_TEXT_INPUT => if (editing and event.text.text != null) {
-                if (kinds[app.page] == .command) {
-                    app.commands.query.control.insert(std.mem.span(event.text.text)) catch continue;
-                    dirty = true;
-                    continue;
-                }
-                if (kinds[app.page] == .otp_field) {
-                    dirty = app.otp.insert(std.mem.span(event.text.text)) or dirty;
-                    continue;
-                }
-                if (app.suggestionPage()) {
-                    app.suggestions().insert(std.mem.span(event.text.text)) catch continue;
-                    app.browsing_suggestions = false;
-                    dirty = true;
-                    continue;
-                }
-                if (kinds[app.page] == .form) {
-                    app.preset.fieldset.fields[app.preset.fieldset.current].editor.insert(std.mem.span(event.text.text)) catch continue;
-                    dirty = true;
-                    continue;
-                }
-                if (kinds[app.page] == .fieldset) {
-                    app.credits.fields[app.credits.current].editor.insert(std.mem.span(event.text.text)) catch continue;
-                    dirty = true;
-                    continue;
-                }
-                if (kinds[app.page] == .field) app.export_name.editor.insert(std.mem.span(event.text.text)) catch continue else if (kinds[app.page] == .input_group) app.filter.editor.insert(std.mem.span(event.text.text)) catch continue else if (kinds[app.page] == .number_field) app.frames.insert(std.mem.span(event.text.text)) else if (kinds[app.page] == .textarea) app.notes.insert(std.mem.span(event.text.text)) catch continue else app.field.insert(std.mem.span(event.text.text)) catch continue;
-                dirty = true;
-            },
-            s.SDL_EVENT_KEY_DOWN => if (blk: {
-                app.mods = event.key.mod;
-                break :blk editing;
-            } and kinds[app.page] == .textarea and (event.key.key == s.SDLK_UP or event.key.key == s.SDLK_DOWN)) {
-                app.keyboard_focus = true;
-                app.notes.vertical(canvas, app.specimen().w - 28, event.key.key == s.SDLK_DOWN, event.key.mod & s.SDL_KMOD_SHIFT != 0);
-            } else if (!event.key.repeat or ((app.textPage() or app.datePage() or kinds[app.page] == .slider) and app.focus == .specimen and event.key.key != s.SDLK_TAB)) app.key(event.key.key, event.key.mod & s.SDL_KMOD_SHIFT != 0),
-            s.SDL_EVENT_KEY_UP => app.keyUp(event.key.key),
-            s.SDL_EVENT_WINDOW_FOCUS_LOST => {
-                app.pressed_modal = null;
-                app.context_hold = null;
-                app.held_open = false;
-                app.scroll.grab = null;
-                app.drawer.drag_start = null;
-                app.toggle.press(false);
-                if (app.text_drag) {
-                    app.text_drag = false;
-                    _ = s.SDL_CaptureMouse(false);
-                }
-                app.suggestions().cancel();
-                app.browsing_suggestions = false;
-                app.preview_scale.cancel();
-                app.preset.button.down = false;
-                if (kinds[app.page] == .field and app.focus == .specimen) _ = app.export_name.validate();
-                app.filter.action.down = false;
-                if (kinds[app.page] == .number_field) app.frames.commit();
-                app.button.down = false;
-                app.opacity.dragging = false;
-                _ = s.SDL_CaptureMouse(false);
-            },
-            s.SDL_EVENT_MOUSE_BUTTON_DOWN => {
-                if (event.button.button == s.SDL_BUTTON_LEFT) {
-                    var press = event;
-                    app.press_target = if (s.SDL_ConvertEventToRenderCoordinates(renderer, &press)) app.pressTarget(@intFromFloat(@floor(press.button.x)), @intFromFloat(@floor(press.button.y))) else null;
-                }
-                if (event.button.button == s.SDL_BUTTON_LEFT and (!app.currentDialog().opened or kinds[app.page] == .command) and blk: {
-                    var press = event;
-                    if (!s.SDL_ConvertEventToRenderCoordinates(renderer, &press)) break :blk false;
-                    const extend = s.SDL_GetModState() & s.SDL_KMOD_SHIFT != 0;
-                    break :blk app.placeText(canvas, @intFromFloat(@floor(press.button.x)), @intFromFloat(@floor(press.button.y)), extend, press.button.clicks);
-                }) {
-                    // Fields take focus on press, so a selection dragged outside still lands in a focused field.
-                    if (kinds[app.page] != .command) app.focus = .specimen;
-                    app.keyboard_focus = false;
-                    if (kinds[app.page] == .input_group) app.filter.focus = .entry;
-                    if (kinds[app.page] == .form) app.preset.button_focus = false;
-                    // Single presses start a drag selection; double and triple clicks keep their word or line.
-                    if (event.button.clicks == 1) {
-                        app.text_drag = true;
-                        _ = s.SDL_CaptureMouse(true);
-                    }
-                } else if (event.button.button == s.SDL_BUTTON_RIGHT and kinds[app.page] == .context_menu and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
-                    const x: i32 = @intFromFloat(event.button.x);
-                    const y: i32 = @intFromFloat(event.button.y);
-                    if (app.specimen().contains(x, y)) {
-                        app.focus = .specimen;
-                        ui.ContextMenu.open(&app.actions_menu, x, y);
-                    }
-                } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .context_menu and app.actions_menu.anchor == null and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
-                    const x: i32 = @intFromFloat(event.button.x);
-                    const y: i32 = @intFromFloat(event.button.y);
-                    if (app.specimen().contains(x, y)) app.context_hold = .{ .x = x, .y = y, .deadline = s.SDL_GetTicks() + 500 };
-                } else if (event.button.button == s.SDL_BUTTON_LEFT and app.currentDialog().opened and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
-                    const press_x: i32 = @intFromFloat(event.button.x);
-                    const press_y: i32 = @intFromFloat(event.button.y);
-                    const on_control = for (0..2) |i| {
-                        if (app.dialogControl(i).contains(press_x, press_y)) break true;
-                    } else false;
-                    if (kinds[app.page] == .drawer and app.modalBounds().contains(press_x, press_y) and !on_control) {
-                        app.drawer.begin(@intFromFloat(event.button.y));
-                        _ = s.SDL_CaptureMouse(true);
-                    }
-                    app.pressed_modal = for (0..if (kinds[app.page] == .command) app.commands.query.control.count + 1 else @as(usize, 2)) |i| {
-                        if (app.dialogControl(i).contains(@intFromFloat(event.button.x), @intFromFloat(event.button.y))) break i;
-                    } else null;
-                } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .button) {
-                    if (s.SDL_ConvertEventToRenderCoordinates(renderer, &event) and app.specimen().contains(@intFromFloat(@floor(event.button.x)), @intFromFloat(@floor(event.button.y)))) {
-                        app.button.begin();
-                        app.focus = .specimen;
-                    }
-                } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .form and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
-                    if (app.preset.buttonRect(app.specimen()).contains(@intFromFloat(event.button.x), @intFromFloat(event.button.y))) {
-                        app.preset.button.begin();
-                        app.preset.button_focus = true;
-                        app.focus = .specimen;
-                        app.keyboard_focus = false;
-                    }
-                } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .input_group and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
-                    if (app.filter.actionRect(app.specimen()).contains(@intFromFloat(event.button.x), @intFromFloat(event.button.y))) {
-                        app.filter.action.begin();
-                        app.focus = .specimen;
-                        app.filter.focus = .action;
-                        app.keyboard_focus = false;
-                    }
-                } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .scroll_area and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
-                    if (app.scroll.begin(app.specimen(), @intFromFloat(event.button.x), @intFromFloat(event.button.y))) {
-                        app.focus = .specimen;
-                        _ = s.SDL_CaptureMouse(true);
-                    }
-                } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .switch_control and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
-                    if (app.specimen().contains(@intFromFloat(event.button.x), @intFromFloat(event.button.y))) app.toggle.press(true);
-                } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .slider and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
-                    if (app.opacity.begin(app.specimen(), @intFromFloat(event.button.x), @intFromFloat(event.button.y))) {
-                        app.focus = .specimen;
-                        _ = s.SDL_CaptureMouse(true);
-                    }
-                }
-            },
-            s.SDL_EVENT_MOUSE_BUTTON_UP => if (event.button.button == s.SDL_BUTTON_LEFT) {
-                app.toggle.press(false);
-                // Releasing the button ends a drag selection; later motion only hovers.
-                if (app.text_drag) {
-                    app.text_drag = false;
-                    _ = s.SDL_CaptureMouse(false);
-                }
-                app.context_hold = null;
-                if (app.held_open) {
-                    app.held_open = false;
-                    continue;
-                }
-                if (s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
-                    const x: i32 = @intFromFloat(@floor(event.button.x));
-                    const y: i32 = @intFromFloat(@floor(event.button.y));
-                    if (app.scroll.grab != null) {
-                        app.scroll.drag(app.specimen(), y);
-                        app.scroll.grab = null;
-                        _ = s.SDL_CaptureMouse(false);
-                        continue;
+                    if (!was_over and app.specimen().contains(app.pointer_x, app.pointer_y)) app.hint_dismissed = false;
+                    dirty = dirty or visible != app.floatVisible();
+                    if (app.menuPage() and app.actions_menu.anchor != null) {
+                        for (app.actions_menu.labels, 0..) |_, i| if (app.actions_menu.row(app.viewport(), i).contains(app.pointer_x, app.pointer_y)) {
+                            dirty = dirty or app.actions_menu.active != i;
+                            app.actions_menu.active = i;
+                            break;
+                        };
                     }
                     if (app.drawer.drag_start != null) {
-                        app.drawer.release();
-                        _ = s.SDL_CaptureMouse(false);
+                        app.drawer.move(app.pointer_y);
+                        dirty = true;
+                    }
+                    if (app.text_drag) {
+                        const field = app.textBounds();
+                        const x = std.math.clamp(app.pointer_x, field.x, field.x + field.w - 1);
+                        // Above or below a single-line field selects to its start or end.
+                        const y = std.math.clamp(app.pointer_y, field.y, field.y + field.h - 1);
+                        _ = app.placeText(canvas, if (kinds[app.page] != .textarea and app.pointer_y < field.y) field.x else if (kinds[app.page] != .textarea and app.pointer_y >= field.y + field.h) field.x + field.w - 1 else x, y, true, 1);
+                        dirty = true;
+                    }
+                    if (app.scroll.grab != null) {
+                        app.scroll.drag(app.specimen(), app.pointer_y);
+                        dirty = true;
+                    }
+                    if (kinds[app.page] == .select) if (app.preview_scale.hit(app.preview_scale.popup(app.specimen(), app.height - 8), app.pointer_x, app.pointer_y)) |i| {
+                        dirty = dirty or i != app.preview_scale.active;
+                        app.preview_scale.active = i;
+                    };
+                    if (kinds[app.page] == .icon) {
+                        const over = app.iconAt(app.pointer_x, app.pointer_y);
+                        dirty = dirty or !std.meta.eql(over, app.icon_hover);
+                        app.icon_hover = over;
+                    }
+                    if (kinds[app.page] == .list_box) {
+                        const over = app.clips.hit(app.specimen(), app.pointer_x, app.pointer_y);
+                        dirty = dirty or !std.meta.eql(over, app.clip_hover);
+                        app.clip_hover = over;
+                    }
+                    if (app.datePage()) {
+                        const shown = kinds[app.page] == .calendar or app.date_picker.opened;
+                        const over = if (shown) app.dateGrid().hit(app.dateBounds(), app.pointer_x, app.pointer_y) else null;
+                        dirty = dirty or !std.meta.eql(over, app.date_hover);
+                        app.date_hover = over;
+                    }
+                    // Hovering a suggestion highlights it as the arrow keys do, so Enter accepts it.
+                    if (app.suggestionPage()) if (app.suggestions().view().hit(app.suggestions().popup(app.specimen(), app.height - 8), app.pointer_x, app.pointer_y)) |i| {
+                        dirty = dirty or i != app.suggestions().cursor or !app.browsing_suggestions;
+                        app.suggestions().cursor = i;
+                        app.browsing_suggestions = true;
+                    };
+                    if (kinds[app.page] == .slider) {
+                        const old = app.opacity.range.value;
+                        app.opacity.drag(app.specimen(), app.pointer_x);
+                        dirty = dirty or old != app.opacity.range.value;
+                    }
+                },
+                s.SDL_EVENT_WINDOW_MOUSE_LEAVE => {
+                    if (app.window_controls.leave()) {
+                        surface.showWindowControls(false, app.reduced_motion);
+                        dirty = true;
+                    }
+                    app.date_hover = null;
+                    const visible = app.floatVisible();
+                    _ = app.pointer(-1, -1);
+                    dirty = dirty or visible != app.floatVisible();
+                },
+                s.SDL_EVENT_QUIT => return,
+                s.SDL_EVENT_TEXT_INPUT => if (editing and event.text.text != null) {
+                    if (kinds[app.page] == .command) {
+                        app.commands.query.control.insert(std.mem.span(event.text.text)) catch continue;
+                        dirty = true;
                         continue;
                     }
-                    const target = app.pressTarget(x, y);
-                    const same = if (app.press_target) |pressed| std.meta.eql(pressed, target) else false;
-                    app.press_target = null;
-                    if (app.opacity.dragging) app.opacity.drag(app.specimen(), x) else if (same) app.click(x, y) else {
-                        // A press that ends elsewhere activates nothing; only release held controls.
-                        app.button.down = false;
-                        app.preset.button.down = false;
-                        app.filter.action.down = false;
-                        app.pressed_modal = null;
+                    if (kinds[app.page] == .otp_field) {
+                        dirty = app.otp.insert(std.mem.span(event.text.text)) or dirty;
+                        continue;
                     }
-                }
-                if (app.opacity.dragging) {
+                    if (app.suggestionPage()) {
+                        app.suggestions().insert(std.mem.span(event.text.text)) catch continue;
+                        app.browsing_suggestions = false;
+                        dirty = true;
+                        continue;
+                    }
+                    if (kinds[app.page] == .form) {
+                        app.preset.fieldset.fields[app.preset.fieldset.current].editor.insert(std.mem.span(event.text.text)) catch continue;
+                        dirty = true;
+                        continue;
+                    }
+                    if (kinds[app.page] == .fieldset) {
+                        app.credits.fields[app.credits.current].editor.insert(std.mem.span(event.text.text)) catch continue;
+                        dirty = true;
+                        continue;
+                    }
+                    if (kinds[app.page] == .field) app.export_name.editor.insert(std.mem.span(event.text.text)) catch continue else if (kinds[app.page] == .input_group) app.filter.editor.insert(std.mem.span(event.text.text)) catch continue else if (kinds[app.page] == .number_field) app.frames.insert(std.mem.span(event.text.text)) else if (kinds[app.page] == .textarea) app.notes.insert(std.mem.span(event.text.text)) catch continue else if (kinds[app.page] == .icon) app.icon_query.insert(std.mem.span(event.text.text)) catch continue else app.field.insert(std.mem.span(event.text.text)) catch continue;
+                    dirty = true;
+                },
+                s.SDL_EVENT_KEY_DOWN => if (blk: {
+                    app.mods = event.key.mod;
+                    break :blk editing;
+                } and kinds[app.page] == .textarea and (event.key.key == s.SDLK_UP or event.key.key == s.SDLK_DOWN)) {
+                    app.keyboard_focus = true;
+                    app.notes.vertical(canvas, app.specimen().w - 28, event.key.key == s.SDLK_DOWN, event.key.mod & s.SDL_KMOD_SHIFT != 0);
+                } else if (!event.key.repeat or ((app.textPage() or app.datePage() or kinds[app.page] == .slider) and app.focus == .specimen and event.key.key != s.SDLK_TAB)) app.key(event.key.key, event.key.mod & s.SDL_KMOD_SHIFT != 0),
+                s.SDL_EVENT_KEY_UP => app.keyUp(event.key.key),
+                s.SDL_EVENT_WINDOW_FOCUS_LOST => {
+                    app.pressed_modal = null;
+                    app.context_hold = null;
+                    app.held_open = false;
+                    app.scroll.grab = null;
+                    app.drawer.drag_start = null;
+                    app.toggle.press(false);
+                    if (app.text_drag) {
+                        app.text_drag = false;
+                        _ = s.SDL_CaptureMouse(false);
+                    }
+                    app.suggestions().cancel();
+                    app.browsing_suggestions = false;
+                    app.preview_scale.cancel();
+                    app.preset.button.down = false;
+                    if (kinds[app.page] == .field and app.focus == .specimen) _ = app.export_name.validate();
+                    app.filter.action.down = false;
+                    if (kinds[app.page] == .number_field) app.frames.commit();
+                    app.button.down = false;
                     app.opacity.dragging = false;
                     _ = s.SDL_CaptureMouse(false);
-                }
-                app.button.down = false;
-                app.filter.action.down = false;
-                app.preset.button.down = false;
-            },
-            else => {},
+                },
+                s.SDL_EVENT_MOUSE_BUTTON_DOWN => {
+                    if (event.button.button == s.SDL_BUTTON_LEFT) {
+                        var press = event;
+                        app.press_target = if (s.SDL_ConvertEventToRenderCoordinates(renderer, &press)) app.pressTarget(@intFromFloat(@floor(press.button.x)), @intFromFloat(@floor(press.button.y))) else null;
+                    }
+                    if (event.button.button == s.SDL_BUTTON_LEFT and (!app.currentDialog().opened or kinds[app.page] == .command) and blk: {
+                        var press = event;
+                        if (!s.SDL_ConvertEventToRenderCoordinates(renderer, &press)) break :blk false;
+                        const extend = s.SDL_GetModState() & s.SDL_KMOD_SHIFT != 0;
+                        break :blk app.placeText(canvas, @intFromFloat(@floor(press.button.x)), @intFromFloat(@floor(press.button.y)), extend, press.button.clicks);
+                    }) {
+                        // Fields take focus on press, so a selection dragged outside still lands in a focused field.
+                        if (kinds[app.page] != .command) app.focus = .specimen;
+                        app.keyboard_focus = false;
+                        if (kinds[app.page] == .input_group) app.filter.focus = .entry;
+                        if (kinds[app.page] == .form) app.preset.button_focus = false;
+                        // Single presses start a drag selection; double and triple clicks keep their word or line.
+                        if (event.button.clicks == 1) {
+                            app.text_drag = true;
+                            _ = s.SDL_CaptureMouse(true);
+                        }
+                    } else if (event.button.button == s.SDL_BUTTON_RIGHT and kinds[app.page] == .context_menu and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
+                        const x: i32 = @intFromFloat(event.button.x);
+                        const y: i32 = @intFromFloat(event.button.y);
+                        if (app.specimen().contains(x, y)) {
+                            app.focus = .specimen;
+                            ui.ContextMenu.open(&app.actions_menu, x, y);
+                        }
+                    } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .context_menu and app.actions_menu.anchor == null and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
+                        const x: i32 = @intFromFloat(event.button.x);
+                        const y: i32 = @intFromFloat(event.button.y);
+                        if (app.specimen().contains(x, y)) app.context_hold = .{ .x = x, .y = y, .deadline = s.SDL_GetTicks() + 500 };
+                    } else if (event.button.button == s.SDL_BUTTON_LEFT and app.currentDialog().opened and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
+                        const press_x: i32 = @intFromFloat(event.button.x);
+                        const press_y: i32 = @intFromFloat(event.button.y);
+                        const on_control = for (0..2) |i| {
+                            if (app.dialogControl(i).contains(press_x, press_y)) break true;
+                        } else false;
+                        if (kinds[app.page] == .drawer and app.modalBounds().contains(press_x, press_y) and !on_control) {
+                            app.drawer.begin(@intFromFloat(event.button.y));
+                            _ = s.SDL_CaptureMouse(true);
+                        }
+                        app.pressed_modal = for (0..if (kinds[app.page] == .command) app.commands.query.control.count + 1 else @as(usize, 2)) |i| {
+                            if (app.dialogControl(i).contains(@intFromFloat(event.button.x), @intFromFloat(event.button.y))) break i;
+                        } else null;
+                    } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .button) {
+                        if (s.SDL_ConvertEventToRenderCoordinates(renderer, &event) and app.specimen().contains(@intFromFloat(@floor(event.button.x)), @intFromFloat(@floor(event.button.y)))) {
+                            app.button.begin();
+                            app.focus = .specimen;
+                        }
+                    } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .form and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
+                        if (app.preset.buttonRect(app.specimen()).contains(@intFromFloat(event.button.x), @intFromFloat(event.button.y))) {
+                            app.preset.button.begin();
+                            app.preset.button_focus = true;
+                            app.focus = .specimen;
+                            app.keyboard_focus = false;
+                        }
+                    } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .input_group and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
+                        if (app.filter.actionRect(app.specimen()).contains(@intFromFloat(event.button.x), @intFromFloat(event.button.y))) {
+                            app.filter.action.begin();
+                            app.focus = .specimen;
+                            app.filter.focus = .action;
+                            app.keyboard_focus = false;
+                        }
+                    } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .icon and s.SDL_ConvertEventToRenderCoordinates(renderer, &event) and app.iconAt(@intFromFloat(event.button.x), @intFromFloat(event.button.y)) != null) {
+                        app.copyIcon(app.iconAt(@intFromFloat(event.button.x), @intFromFloat(event.button.y)).?);
+                    } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .scroll_area and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
+                        if (app.scroll.begin(app.specimen(), @intFromFloat(event.button.x), @intFromFloat(event.button.y))) {
+                            app.focus = .specimen;
+                            _ = s.SDL_CaptureMouse(true);
+                        }
+                    } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .switch_control and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
+                        if (app.specimen().contains(@intFromFloat(event.button.x), @intFromFloat(event.button.y))) app.toggle.press(true);
+                    } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .slider and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
+                        if (app.opacity.begin(app.specimen(), @intFromFloat(event.button.x), @intFromFloat(event.button.y))) {
+                            app.focus = .specimen;
+                            _ = s.SDL_CaptureMouse(true);
+                        }
+                    }
+                },
+                s.SDL_EVENT_MOUSE_BUTTON_UP => if (event.button.button == s.SDL_BUTTON_LEFT) {
+                    app.toggle.press(false);
+                    // Releasing the button ends a drag selection; later motion only hovers.
+                    if (app.text_drag) {
+                        app.text_drag = false;
+                        _ = s.SDL_CaptureMouse(false);
+                    }
+                    app.context_hold = null;
+                    if (app.held_open) {
+                        app.held_open = false;
+                        continue;
+                    }
+                    if (s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
+                        const x: i32 = @intFromFloat(@floor(event.button.x));
+                        const y: i32 = @intFromFloat(@floor(event.button.y));
+                        if (app.scroll.grab != null) {
+                            app.scroll.drag(app.specimen(), y);
+                            app.scroll.grab = null;
+                            _ = s.SDL_CaptureMouse(false);
+                            continue;
+                        }
+                        if (app.drawer.drag_start != null) {
+                            app.drawer.release();
+                            _ = s.SDL_CaptureMouse(false);
+                            continue;
+                        }
+                        const target = app.pressTarget(x, y);
+                        const same = if (app.press_target) |pressed| std.meta.eql(pressed, target) else false;
+                        app.press_target = null;
+                        if (app.opacity.dragging) app.opacity.drag(app.specimen(), x) else if (same) app.click(x, y) else {
+                            // A press that ends elsewhere activates nothing; only release held controls.
+                            app.button.down = false;
+                            app.preset.button.down = false;
+                            app.filter.action.down = false;
+                            app.pressed_modal = null;
+                        }
+                    }
+                    if (app.opacity.dragging) {
+                        app.opacity.dragging = false;
+                        _ = s.SDL_CaptureMouse(false);
+                    }
+                    app.button.down = false;
+                    app.filter.action.down = false;
+                    app.preset.button.down = false;
+                },
+                else => {},
+            }
         }
     }
 }
@@ -2786,6 +2970,27 @@ pub fn main(init: std.process.Init) !void {
 fn sdlError() error{SDL} {
     std.log.err("{s}", .{s.SDL_GetError()});
     return error.SDL;
+}
+
+test "the icon search matches Lucide names, with spaces for dashes" {
+    var app = App{ .alignment = .{ .name = "Alignment", .items = &.{} } };
+    for (kinds, 0..) |kind, i| if (kind == .icon) {
+        app.page = i;
+        break;
+    };
+    app.refreshIcons();
+    try std.testing.expectEqual(ui.Icon.lucide.all.len, app.icon_grid.count);
+    app.icon_query = try ui.Input(256).init("Arrow Left");
+    try std.testing.expect(app.iconMatches("arrow-left") and app.iconMatches("circle-arrow-left") and !app.iconMatches("arrow-right"));
+    // The matches are rebuilt once per change to the search, not per frame.
+    app.refreshIcons();
+    const matched = app.icon_grid.count;
+    try std.testing.expect(matched > 0 and matched < 100);
+    for (app.iconMatchList()) |i| try std.testing.expect(app.iconMatches(ui.Icon.lucide.all[i].name));
+    // The first cell holds the first match.
+    const grid = app.iconGrid();
+    const first = app.icon_grid.itemRect(grid, 0);
+    try std.testing.expectEqual(@as(?usize, app.iconMatchList()[0]), app.iconAt(first.x + 4, first.y + 4));
 }
 
 test "pointer affordance fades between enabled rows without moving keyboard focus" {

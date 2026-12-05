@@ -13,11 +13,11 @@ pub fn InputGroup(comptime capacity: usize) type {
         pub fn init(label: [:0]const u8, initial: []const u8, action: [:0]const u8) !Self {
             return .{ .label = .{ .text = label }, .editor = try ui.Input(capacity).init(initial), .action = .{ .label = action } };
         }
-        pub fn actionRect(self: Self, r: ui.Rect) ui.Rect {
+        pub fn actionRect(self: *const Self, r: ui.Rect) ui.Rect {
             const w = @min(self.action_width, @divTrunc(r.w, 2));
             return .{ .x = r.x + r.w - w, .y = r.y, .w = w, .h = r.h };
         }
-        pub fn editRect(self: Self, r: ui.Rect) ui.Rect {
+        pub fn editRect(self: *const Self, r: ui.Rect) ui.Rect {
             var edit = r;
             edit.w -= self.actionRect(r).w;
             return edit;

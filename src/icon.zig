@@ -7,30 +7,49 @@ pub const Icon = struct {
     /// The SVG source. Its identity also keys a renderer's texture cache.
     svg: []const u8,
 
-    /// Lucide's icons, under the ISC license in `icons/lucide/LICENSE`.
-    pub const lucide = struct {
-        pub const plus = Icon{ .svg = @embedFile("icons/lucide/plus.svg") };
-        pub const play = Icon{ .svg = @embedFile("icons/lucide/play.svg") };
-        pub const pause = Icon{ .svg = @embedFile("icons/lucide/pause.svg") };
-    };
+    /// Lucide's icons, under the ISC license in `icons/lucide/LICENSE`. Only the
+    /// icons an app refers to are compiled into it.
+    pub const lucide = @import("icons/lucide.zig");
 
     /// Coverage from 0 to 255, `size` by `size` pixels.
     pub fn rasterize(self: Icon, allocator: std.mem.Allocator, size: u32) ![]u8 {
         var segments: std.ArrayList(Segment) = .empty;
         defer segments.deinit(allocator);
         try parse(allocator, self.svg, &segments);
-        const pixels = try allocator.alloc(u8, size * size);
         const scale = @as(f32, @floatFromInt(size)) / grid;
         const half = stroke_width / 2;
-        for (0..size) |py| for (0..size) |px| {
-            const x = (@as(f32, @floatFromInt(px)) + 0.5) / scale;
-            const y = (@as(f32, @floatFromInt(py)) + 0.5) / scale;
-            var nearest: f32 = std.math.inf(f32);
-            for (segments.items) |segment| nearest = @min(nearest, segment.distance(x, y));
+        // Squared distance from each pixel to the nearest segment. Each segment only
+        // visits the pixels its stroke can reach, so the cost follows the strokes'
+        // length rather than every pixel times every segment.
+        const nearest = try allocator.alloc(f32, size * size);
+        defer allocator.free(nearest);
+        @memset(nearest, std.math.inf(f32));
+        const reach = half + 1 / scale;
+        const last: f32 = @floatFromInt(size - 1);
+        for (segments.items) |segment| {
+            const x0: usize = @intFromFloat(std.math.clamp(@floor((@min(segment.a[0], segment.b[0]) - reach) * scale), 0, last));
+            const x1: usize = @intFromFloat(std.math.clamp(@ceil((@max(segment.a[0], segment.b[0]) + reach) * scale), 0, last));
+            const y0: usize = @intFromFloat(std.math.clamp(@floor((@min(segment.a[1], segment.b[1]) - reach) * scale), 0, last));
+            const y1: usize = @intFromFloat(std.math.clamp(@ceil((@max(segment.a[1], segment.b[1]) + reach) * scale), 0, last));
+            for (y0..y1 + 1) |py| {
+                const y = (@as(f32, @floatFromInt(py)) + 0.5) / scale;
+                const row = nearest[py * size ..][0..size];
+                for (x0..x1 + 1) |px| {
+                    const x = (@as(f32, @floatFromInt(px)) + 0.5) / scale;
+                    row[px] = @min(row[px], segment.distanceSquared(x, y));
+                }
+            }
+        }
+        const pixels = try allocator.alloc(u8, size * size);
+        for (nearest, pixels) |d2, *pixel| {
+            if (d2 == std.math.inf(f32)) {
+                pixel.* = 0;
+                continue;
+            }
             // Antialias across one pixel at the stroke's edge.
-            const coverage = std.math.clamp((half - nearest) * scale + 0.5, 0, 1);
-            pixels[py * size + px] = @intFromFloat(@round(coverage * 255));
-        };
+            const coverage = std.math.clamp((half - @sqrt(d2)) * scale + 0.5, 0, 1);
+            pixel.* = @intFromFloat(@round(coverage * 255));
+        }
         return pixels;
     }
 };
@@ -44,14 +63,14 @@ const Segment = struct {
     a: Point,
     b: Point,
 
-    fn distance(self: Segment, x: f32, y: f32) f32 {
+    fn distanceSquared(self: Segment, x: f32, y: f32) f32 {
         const dx = self.b[0] - self.a[0];
         const dy = self.b[1] - self.a[1];
         const length = dx * dx + dy * dy;
         const t = if (length == 0) 0 else std.math.clamp(((x - self.a[0]) * dx + (y - self.a[1]) * dy) / length, 0, 1);
         const nx = self.a[0] + t * dx - x;
         const ny = self.a[1] + t * dy - y;
-        return @sqrt(nx * nx + ny * ny);
+        return nx * nx + ny * ny;
     }
 };
 
@@ -378,6 +397,23 @@ fn coverageAt(pixels: []const u8, size: u32, x: f32, y: f32) u8 {
     const px: usize = @intFromFloat(x * scale);
     const py: usize = @intFromFloat(y * scale);
     return pixels[py * size + px];
+}
+
+test "every Lucide icon draws" {
+    const allocator = std.testing.allocator;
+    for (Icon.lucide.all) |entry| {
+        const pixels = entry.icon.rasterize(allocator, 16) catch |err| {
+            std.debug.print("Lucide icon {s} failed: {t}\n", .{ entry.name, err });
+            return err;
+        };
+        defer allocator.free(pixels);
+        var ink: usize = 0;
+        for (pixels) |p| ink += @intFromBool(p > 0);
+        if (ink == 0) {
+            std.debug.print("Lucide icon {s} drew nothing\n", .{entry.name});
+            return error.EmptyIcon;
+        }
+    }
 }
 
 test "path numbers run together and arc flags pack" {
