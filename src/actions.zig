@@ -27,6 +27,9 @@ pub const Button = struct {
     icon: ?ui.Icon = null,
     /// Draws the icon alone. The label still names the button for screen readers.
     label_hidden: bool = false,
+    /// A quiet button in muted ink that brightens under the pointer, for
+    /// actions that shouldn't draw the eye.
+    subdued: bool = false,
 
     pub fn begin(self: *Button) void {
         self.down = !self.disabled;
@@ -45,9 +48,11 @@ pub const Button = struct {
     pub fn draw(self: Button, c: anytype, r: ui.Rect, theme: ui.Theme, focused: bool) void {
         paint(c, r, theme, if (self.label_hidden and self.icon != null) "" else self.label, .{ .shortcut = self.shortcut, .icon = self.icon }, self.disabled, self.down, focused, if (self.secondary) .secondary else .primary);
     }
+    /// A flat button whose background shows under the pointer, by `hover` from 0 to 1.
     pub fn drawQuiet(self: Button, c: anytype, r: ui.Rect, t: ui.Theme, hover: f32) void {
         if (!self.disabled and hover > 0) c.rounded(r, 6, ui.blend(t.background, t.raised, hover * 0.75));
-        c.center(r, self.label, if (self.disabled) t.muted else t.ink);
+        const ink = if (self.disabled) t.muted else if (self.subdued) ui.blend(t.muted, t.ink, hover) else t.ink;
+        content(c, r, if (self.label_hidden and self.icon != null) "" else self.label, .{ .icon = self.icon }, t.raised, ink);
     }
 };
 
@@ -67,9 +72,13 @@ fn paint(c: anytype, r: ui.Rect, t: ui.Theme, label: [:0]const u8, extras: Extra
     if (pressed or disabled) c.rounded(r, 8, face) else ui.raisedFace(c, r, 8, face, t, 2);
     if (pressed and look == .toggle) c.rounded(.{ .x = r.x + @divTrunc(r.w - 14, 2), .y = r.y + r.h - 5, .w = 14, .h = 2 }, 1, if (disabled) t.muted else t.on_accent);
     const ink = if (disabled) t.muted else if (accent) t.on_accent else t.ink;
+    content(c, r, label, extras, face, ink);
+}
+
+/// A button's caps, icon, and label, centered together in `r`.
+fn content(c: anytype, r: ui.Rect, label: [:0]const u8, extras: Extras, face: u24, ink: u24) void {
     if (extras.shortcut == null and extras.icon == null) return c.center(r, label, ink);
 
-    // Caps, then the icon, then the label, centered together.
     const keys_gap = 10;
     const icon_size = 16;
     const icon_gap = 6;

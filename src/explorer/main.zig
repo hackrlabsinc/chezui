@@ -1072,6 +1072,14 @@ const App = struct {
                     else => unreachable,
                 }
             }
+            // A subdued quiet button, at rest and under the pointer.
+            if (kinds[a.page] == .button and a.height >= 628) {
+                const y = 336 + 4 * 48;
+                c.text(260, y + 9, "Subdued", theme.ink);
+                const quiet = ui.Button{ .label = "Video track", .icon = ui.Icon.lucide.plus, .subdued = true };
+                const x = a.specimen().x;
+                for (0..2) |i| quiet.drawQuiet(c, .{ .x = x + @as(i32, @intCast(i)) * 132, .y = y + 4, .w = 120, .h = 28 }, theme, @floatFromInt(i));
+            }
         }
         if (kinds[a.page] == .button and a.height >= 810) {
             c.text(240, 538, "Variants", theme.muted);
