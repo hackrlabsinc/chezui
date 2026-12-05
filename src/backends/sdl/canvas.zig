@@ -172,6 +172,88 @@ pub const Canvas = struct {
         c.fill(.{ .x = r.x + r.w - w, .y = r.y + radius_px, .w = w, .h = r.h - 2 * radius_px }, rgb);
     }
 
+    /// An anti-aliased line through `points`, `width` pixels wide, with mitred
+    /// joins. Its edges fade out across one device pixel.
+    pub fn polyline(c: Canvas, points: []const [2]f32, width: f32, rgb: u24) void {
+        if (points.len < 2 or c.opacity <= 0) return;
+        const feather = 1 / c.density;
+        const thickness = width * c.scale;
+        // Lines thinner than a device pixel keep that width and grow fainter instead.
+        const alpha = std.math.clamp(c.opacity, 0, 1) * @min(1, thickness / feather);
+        const inner = @max(0, thickness - feather) / 2;
+        const outer = @max(thickness, feather) / 2 + feather / 2;
+        const solid = fcolor(rgb, alpha);
+        const clear = fcolor(rgb, 0);
+        // Batches overlap by a point, so the line carries on unbroken.
+        var start: usize = 0;
+        while (start + 1 < points.len) {
+            const end = @min(points.len, start + batch);
+            var vertices: [batch * 4]s.SDL_Vertex = undefined;
+            var indices: [(batch - 1) * 18]c_int = undefined;
+            for (start..end, 0..) |i, k| {
+                const p = c.point(points[i][0], points[i][1]);
+                const m = ui.stroke.miter(points, i);
+                // Across the line: clear edge, solid core, solid core, clear edge.
+                const reach = [4]f32{ -outer, -inner, inner, outer };
+                for (reach, 0..) |r, side| vertices[k * 4 + side] = .{
+                    .position = .{ .x = p[0] + m[0] * r, .y = p[1] + m[1] * r },
+                    .color = if (side == 0 or side == 3) clear else solid,
+                };
+            }
+            var n: usize = 0;
+            for (0..end - start - 1) |k| for (0..3) |band| {
+                const a: c_int = @intCast(k * 4 + band);
+                const b = a + 4;
+                for ([6]c_int{ a, a + 1, b, a + 1, b + 1, b }) |index| {
+                    indices[n] = index;
+                    n += 1;
+                }
+            };
+            _ = s.SDL_RenderGeometry(c.renderer, null, &vertices, @intCast((end - start) * 4), &indices, @intCast(n));
+            start = end - 1;
+        }
+    }
+
+    /// Fills between the line through `points` and the height `base`, like the
+    /// area under a chart's line. Its edges are hard; draw a `polyline` over
+    /// the top one to smooth it.
+    pub fn fillUnder(c: Canvas, points: []const [2]f32, base: f32, rgb: u24) void {
+        if (points.len < 2 or c.opacity <= 0) return;
+        const color_value = fcolor(rgb, std.math.clamp(c.opacity, 0, 1));
+        var start: usize = 0;
+        while (start + 1 < points.len) {
+            const end = @min(points.len, start + batch);
+            var vertices: [batch * 2]s.SDL_Vertex = undefined;
+            var indices: [(batch - 1) * 6]c_int = undefined;
+            for (start..end, 0..) |i, k| {
+                const top = c.point(points[i][0], points[i][1]);
+                const bottom = c.point(points[i][0], base);
+                vertices[k * 2] = .{ .position = .{ .x = top[0], .y = top[1] }, .color = color_value };
+                vertices[k * 2 + 1] = .{ .position = .{ .x = bottom[0], .y = bottom[1] }, .color = color_value };
+            }
+            var n: usize = 0;
+            for (0..end - start - 1) |k| {
+                const a: c_int = @intCast(k * 2);
+                for ([6]c_int{ a, a + 1, a + 2, a + 1, a + 3, a + 2 }) |index| {
+                    indices[n] = index;
+                    n += 1;
+                }
+            }
+            _ = s.SDL_RenderGeometry(c.renderer, null, &vertices, @intCast((end - start) * 2), &indices, @intCast(n));
+            start = end - 1;
+        }
+    }
+
+    /// The points a `polyline` or `fillUnder` sends to the GPU at once.
+    const batch = 64;
+
+    fn fcolor(rgb: u24, alpha: f32) s.SDL_FColor {
+        const r: f32 = @floatFromInt(@as(u8, @truncate(rgb >> 16)));
+        const g: f32 = @floatFromInt(@as(u8, @truncate(rgb >> 8)));
+        const b: f32 = @floatFromInt(@as(u8, @truncate(rgb)));
+        return .{ .r = r / 255, .g = g / 255, .b = b / 255, .a = alpha };
+    }
+
     /// A rounded shape shaded top to bottom. Raised faces catch light at the top; sunken wells at the bottom.
     pub fn gloss(c: Canvas, r: Rect, radius_px: i32, rgb: u24, amount: f32, sunken: bool) void {
         const mode = (if (sunken) @as(f32, 3) else 2) + std.math.clamp(amount, 0, 0.999);

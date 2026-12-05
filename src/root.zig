@@ -430,6 +430,11 @@ pub const CursorShape = @import("cursor.zig").CursorShape;
 pub const CursorPart = @import("cursor.zig").Part;
 
 pub const Icon = @import("icon.zig").Icon;
+/// Geometry for anti-aliased lines.
+pub const stroke = @import("stroke.zig");
+test {
+    _ = stroke;
+}
 
 test {
     _ = @import("cursor.zig");

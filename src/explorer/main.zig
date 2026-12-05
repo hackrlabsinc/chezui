@@ -932,6 +932,7 @@ const App = struct {
             .card => {
                 const body = (ui.Card{ .title = "Interview A" }).draw(c, a.specimen(), theme);
                 c.text(body.x, body.y, "Camera 02  /  24 fps", theme.muted);
+                drawLevels(c, .{ .x = body.x + @divTrunc(body.w, 2), .y = body.y - 28, .w = @divTrunc(body.w, 2), .h = body.h + 28 }, theme);
             },
             .frame => {
                 const body = (ui.Frame{ .caption = "Audio preview" }).draw(c, a.specimen(), theme);
@@ -3247,4 +3248,24 @@ test "keyboard routes activation to focused actions and skips disabled specimens
             else => {},
         }
     }
+}
+
+/// A loudness curve beside the card's details: an anti-aliased line over a
+/// faint area, with fades and sharp peaks that show how joins look.
+fn drawLevels(c: Canvas, r: ui.Rect, theme: ui.Theme) void {
+    if (r.h < 16 or r.w < 32) return;
+    const shape = [_]f32{ 0.1, 0.1, 0.7, 0.45, 0.9, 0.2, 0.9, 0.2, 0.85, 0.6, 0.6, 0.05 };
+    var points: [shape.len][2]f32 = undefined;
+    const x0: f32 = @floatFromInt(r.x);
+    const width: f32 = @floatFromInt(r.w);
+    const bottom: f32 = @floatFromInt(r.y + r.h);
+    const height: f32 = @floatFromInt(r.h - 4);
+    for (shape, 0..) |level, i| {
+        const fraction = @as(f32, @floatFromInt(i)) / @as(f32, shape.len - 1);
+        points[i] = .{ x0 + fraction * width, bottom - level * height };
+    }
+    var faint = c;
+    faint.opacity *= 0.2;
+    faint.fillUnder(&points, bottom, theme.muted);
+    c.polyline(&points, 1.5, theme.ink);
 }
