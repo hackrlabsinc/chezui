@@ -185,6 +185,12 @@ const App = struct {
     icon_label_width: i32 = 0,
     icon_hover: ?usize = null,
     copied_icon: ?usize = null,
+    /// The Dock page: three panels to drag around and resize.
+    dock: ui.Dock = dock_start,
+    dock_press: ?DockPress = null,
+    dock_drop: ?ui.Dock.Drop = null,
+    dock_divider: ?ui.Dock.Divider = null,
+    dock_focus: ui.Dock.Panel = 0,
     keyboard_focus: bool = true,
     first_row: usize = 0,
     tabs: ui.Tabs = ui.Tabs.init("Clip inspector", &.{ .{ .label = "Video" }, .{ .label = "Audio" }, .{ .label = "Metadata" } }) catch unreachable,
@@ -213,6 +219,133 @@ const App = struct {
     const panel_values = [_][:0]const u8{ "3840 × 2160", "48,000 Hz", "interview-01.mov" };
     const icon_size = 24;
     const unfitted = std.math.maxInt(u8);
+
+    const dock_titles = [_][:0]const u8{ "Media", "Viewer", "Timeline" };
+    const dock_start = blk: {
+        var dock = ui.Dock.parse("c0.580(r0.340(0,1),2)", dock_titles.len) catch unreachable;
+        dock.min = @splat(.{ 96, 72 });
+        break :blk dock;
+    };
+
+    /// A press on a panel's title, which becomes a move once the pointer travels,
+    /// or on the gap between panels.
+    const DockPress = union(enum) {
+        panel: struct { panel: ui.Dock.Panel, x: i32, y: i32, moving: bool },
+        divider: ui.Dock.Divider,
+    };
+
+    /// The part of panel `p` that picks it up: its title, and the grip beside it.
+    fn dockTitle(a: *const App, p: ui.Dock.Panel) Rect {
+        const panel = a.dock.layout(a.specimen())[p];
+        return .{ .x = panel.x, .y = panel.y, .w = @min(panel.w, 140), .h = 34 };
+    }
+
+    fn dockTitleAt(a: *const App, x: i32, y: i32) ?ui.Dock.Panel {
+        for (0..dock_titles.len) |i| if (a.dockTitle(@intCast(i)).contains(x, y)) return @intCast(i);
+        return null;
+    }
+
+    fn drawDock(a: *const App, c: Canvas, theme: ui.Theme) void {
+        const r = a.specimen();
+        const panels = a.dock.frames(r);
+        const moving: ?ui.Dock.Panel = if (a.dock_press) |press| switch (press) {
+            .panel => |held| if (held.moving) held.panel else null,
+            .divider => null,
+        } else null;
+        for (dock_titles, 0..) |title, i| {
+            const p: ui.Dock.Panel = @intCast(i);
+            const panel = panels[p];
+            if (a.focus == .specimen and a.keyboard_focus and a.dock_focus == p) c.rounded(.{ .x = panel.x - 2, .y = panel.y - 2, .w = panel.w + 4, .h = panel.h + 4 }, 12, theme.ring);
+            var face = c;
+            // The panel being moved fades back, so the drop preview reads above it.
+            if (moving == p) face.opacity *= 0.5;
+            face.rounded(panel, 10, ui.blend(theme.panel, theme.background, 0.45));
+            a.dock.drawGrip(face, p, panel.x + 12, panel.y + 9, theme);
+            face.text(panel.x + 14 + a.dock.titleShift(p), panel.y + 9, title, if (a.dockTitle(p).contains(a.pointer_x, a.pointer_y) or moving == p) theme.ink else theme.muted);
+        }
+        if (a.dock_divider) |divider| ui.Dock.drawDivider(c, a.dock.dividerRect(a.dock.rects(r), divider), a.dock.axis(divider), theme);
+        if (a.dock_drop) |drop| ui.Dock.drawDrop(c, a.dock.previewRect(r, drop), theme);
+    }
+
+    /// Follows the pointer: hovering titles and gaps, or moving and resizing panels
+    /// while pressed. Returns whether anything visible changed.
+    fn dockPointer(a: *App) bool {
+        const r = a.specimen();
+        const x = a.pointer_x;
+        const y = a.pointer_y;
+        if (a.dock_press) |*press| switch (press.*) {
+            .panel => |*held| {
+                if (!held.moving and @abs(x - held.x) + @abs(y - held.y) > 4) held.moving = true;
+                if (!held.moving) return false;
+                const drop = a.dock.dropAt(r, held.panel, x, y);
+                const changed = !std.meta.eql(drop, a.dock_drop);
+                a.dock_drop = drop;
+                return changed;
+            },
+            .divider => |divider| {
+                a.dock.resize(r, divider, x, y);
+                return true;
+            },
+        };
+        const divider = a.dock.dividerAt(r, x, y);
+        const title = if (divider == null) a.dockTitleAt(x, y) else null;
+        const changed = !std.meta.eql(divider, a.dock_divider);
+        a.dock_divider = divider;
+        return a.dock.hoverTitle(title) or changed;
+    }
+
+    /// Starts moving a panel by its title, or resizing by a gap. Returns whether it did.
+    fn dockPress(a: *App, x: i32, y: i32) bool {
+        const r = a.specimen();
+        if (a.dock.dividerAt(r, x, y)) |divider| {
+            a.dock_press = .{ .divider = divider };
+            return true;
+        }
+        if (a.dockTitleAt(x, y)) |p| {
+            a.dock_press = .{ .panel = .{ .panel = p, .x = x, .y = y, .moving = false } };
+            a.dock_focus = p;
+            return true;
+        }
+        for (a.dock.layout(r)[0..dock_titles.len], 0..) |panel, i| if (panel.contains(x, y)) {
+            a.dock_focus = @intCast(i);
+        };
+        return false;
+    }
+
+    fn dockRelease(a: *App) void {
+        if (a.dock_press) |press| switch (press) {
+            .panel => |held| if (held.moving) if (a.dock_drop) |drop| a.dock.move(a.specimen(), held.panel, drop),
+            .divider => {},
+        };
+        a.dock_press = null;
+        a.dock_drop = null;
+    }
+
+    /// The panel being moved, whose grip stays shown.
+    fn dockHeld(a: *const App) ?ui.Dock.Panel {
+        const press = a.dock_press orelse return null;
+        return if (press == .panel) press.panel.panel else null;
+    }
+
+    /// Arrow keys move between panels; Shift and an arrow docks the focused panel
+    /// along that edge, as dragging it there would.
+    fn dockKey(a: *App, code: s.SDL_Keycode, shift: bool) bool {
+        const side: ui.Dock.Side = switch (code) {
+            s.SDLK_LEFT => .left,
+            s.SDLK_RIGHT => .right,
+            s.SDLK_UP => .top,
+            s.SDLK_DOWN => .bottom,
+            else => return false,
+        };
+        if (shift) {
+            a.dock.move(a.specimen(), a.dock_focus, .{ .target = null, .side = side });
+        } else {
+            const count: ui.Dock.Panel = dock_titles.len;
+            const forward = side == .right or side == .bottom;
+            a.dock_focus = if (forward) (a.dock_focus + 1) % count else (a.dock_focus + count - 1) % count;
+        }
+        return true;
+    }
 
     /// The Icon page's grid of matching icons, below the search field.
     fn iconGrid(a: *const App) Rect {
@@ -626,6 +759,7 @@ const App = struct {
         };
     }
     fn specimen(a: *const App) Rect {
+        if (kinds[a.page] == .dock) return .{ .x = 256, .y = 200, .w = @min(576, a.width - 296), .h = 260 };
         if (kinds[a.page] == .sidebar or kinds[a.page] == .scroll_area or kinds[a.page] == .table) return .{ .x = 256, .y = 200, .w = @min(if (kinds[a.page] == .table) @as(i32, 480) else 240, a.width - 280), .h = 128 };
         if (kinds[a.page] == .calendar) {
             // The grid grows and shrinks with the month's weeks, as Coss's does.
@@ -652,7 +786,7 @@ const App = struct {
             .toast, .tooltip, .popover, .preview_card => 128,
             .date_picker => 240,
             .menu, .context_menu => 144,
-            .list_box, .property_list, .sidebar, .scroll_area, .table, .calendar => unreachable,
+            .list_box, .property_list, .sidebar, .dock, .scroll_area, .table, .calendar => unreachable,
             .kbd => 82,
             .avatar => 36,
             .spinner => 28,
@@ -673,7 +807,7 @@ const App = struct {
         const h: i32 = switch (kinds[a.page]) {
             .toast, .tooltip, .popover, .preview_card => 38,
             .menu, .context_menu, .date_picker => 38,
-            .list_box, .property_list, .sidebar, .scroll_area, .table, .calendar => unreachable,
+            .list_box, .property_list, .sidebar, .dock, .scroll_area, .table, .calendar => unreachable,
             .kbd => 30,
             .avatar => 36,
             .spinner => 28,
@@ -735,10 +869,10 @@ const App = struct {
         c.text(240, 22, "Component explorer", theme.muted);
         c.typeAt(240, 85, kinds[a.page].title(), theme.ink, 32, false);
         c.text(240, 154, "Preview", theme.muted);
-        const surface = Rect{ .x = 240, .y = 184, .w = @min(608, a.width - 264), .h = if (kinds[a.page] == .list_box) 248 else if (kinds[a.page] == .property_list) a.specimen().h + 48 else if (kinds[a.page] == .sidebar or kinds[a.page] == .scroll_area or kinds[a.page] == .table) 160 else if (kinds[a.page] == .calendar) a.specimen().h + 40 else if (a.containerPage()) 132 else if (kinds[a.page] == .alert) 108 else if (kinds[a.page] == .form) a.preset.height() + 44 else if (kinds[a.page] == .fieldset) a.credits.height() + 44 else if (kinds[a.page] == .field) 148 else if (a.textPage()) a.specimen().h + 70 else if (kinds[a.page] == .tabs) 170 else if (a.disclosurePage()) a.disclosureHeight() + 44 else if (a.choicePage()) 192 else if (a.rangePage()) 128 else 80 };
+        const surface = Rect{ .x = 240, .y = 184, .w = @min(608, a.width - 264), .h = if (kinds[a.page] == .list_box) 248 else if (kinds[a.page] == .property_list) a.specimen().h + 48 else if (kinds[a.page] == .dock) a.specimen().h + 32 else if (kinds[a.page] == .sidebar or kinds[a.page] == .scroll_area or kinds[a.page] == .table) 160 else if (kinds[a.page] == .calendar) a.specimen().h + 40 else if (a.containerPage()) 132 else if (kinds[a.page] == .alert) 108 else if (kinds[a.page] == .form) a.preset.height() + 44 else if (kinds[a.page] == .fieldset) a.credits.height() + 44 else if (kinds[a.page] == .field) 148 else if (a.textPage()) a.specimen().h + 70 else if (kinds[a.page] == .tabs) 170 else if (a.disclosurePage()) a.disclosureHeight() + 44 else if (a.choicePage()) 192 else if (a.rangePage()) 128 else 80 };
         if (theme.relief) c.shadow(surface, 12, 4, 3, theme);
         c.rounded(surface, 12, theme.panel);
-        if (kinds[a.page] != .list_box and kinds[a.page] != .property_list and kinds[a.page] != .table and kinds[a.page] != .scroll_area and kinds[a.page] != .sidebar and kinds[a.page] != .calendar and !a.containerPage() and kinds[a.page] != .alert and !a.textPage() and !a.disclosurePage() and kinds[a.page] != .tabs and kinds[a.page] != .fieldset and kinds[a.page] != .form) c.text(260, 214, switch (kinds[a.page]) {
+        if (kinds[a.page] != .list_box and kinds[a.page] != .dock and kinds[a.page] != .property_list and kinds[a.page] != .table and kinds[a.page] != .scroll_area and kinds[a.page] != .sidebar and kinds[a.page] != .calendar and !a.containerPage() and kinds[a.page] != .alert and !a.textPage() and !a.disclosurePage() and kinds[a.page] != .tabs and kinds[a.page] != .fieldset and kinds[a.page] != .form) c.text(260, 214, switch (kinds[a.page]) {
             .form, .fieldset, .field, .input_group, .otp_field, .number_field, .textarea, .input, .label, .icon, .tabs, .accordion, .collapsible => unreachable,
             .switch_control => "Show guides",
             .select => a.preview_scale.name,
@@ -760,7 +894,7 @@ const App = struct {
             .preview_card => "Linked clip",
             .menu, .context_menu => a.applied_action,
             .date_picker => "Review date",
-            .list_box, .property_list, .sidebar, .scroll_area, .table, .calendar => unreachable,
+            .list_box, .property_list, .sidebar, .dock, .scroll_area, .table, .calendar => unreachable,
             .kbd => "Open command palette",
             .avatar => "Maya Chen",
             .spinner => "Rendering proxy",
@@ -841,6 +975,7 @@ const App = struct {
                 a.clips.drawScrollbar(clipped, r, theme);
             },
             .property_list => (ui.PropertyList{ .entries = &clip_properties }).draw(c, a.specimen(), theme),
+            .dock => a.drawDock(c, theme),
             .scroll_area => {
                 const r = a.specimen();
                 if (a.focus == .specimen and a.keyboard_focus) c.rounded(.{ .x = r.x - 2, .y = r.y - 2, .w = r.w + 4, .h = r.h + 4 }, 10, theme.ring);
@@ -961,7 +1096,7 @@ const App = struct {
                 c.text(x, 374, label, theme.ink);
             }
         }
-        c.text(240, a.height - 38, if (kinds[a.page] == .number_field) "↑ ↓   Step by 2       Enter   Apply       Esc   Revert" else if (kinds[a.page] == .textarea) "Enter   New line       ↑ ↓   Move caret       Tab   Leave field" else if (kinds[a.page] == .icon) "Type   Search       Click   Copy its Zig name" else "Tab   Focus       ↑ ↓   Browse       Space   Activate", theme.muted);
+        c.text(240, a.height - 38, if (kinds[a.page] == .number_field) "↑ ↓   Step by 2       Enter   Apply       Esc   Revert" else if (kinds[a.page] == .textarea) "Enter   New line       ↑ ↓   Move caret       Tab   Leave field" else if (kinds[a.page] == .icon) "Type   Search       Click   Copy its Zig name" else if (kinds[a.page] == .dock) "Drag a title   Move       Drag a gap   Resize       Shift+arrows   Dock to an edge" else "Tab   Focus       ↑ ↓   Browse       Space   Activate", theme.muted);
         if (kinds[a.page] == .select) {
             var popup_canvas = c;
             popup_canvas.opacity = a.preview_scale.reveal.value;
@@ -1253,7 +1388,7 @@ const App = struct {
                 },
                 .list_box => if (a.clips.hit(a.specimen(), x, y)) |i| a.clips.select(a.specimen(), i),
                 .property_list => {},
-                .table, .scroll_area => {},
+                .table, .scroll_area, .dock => {},
                 .menu => a.actions_menu.open(a.specimen()),
                 .context_menu => {},
                 .date_picker => a.date_picker.open(),
@@ -1287,6 +1422,7 @@ const App = struct {
     }
 
     fn key(a: *App, code: s.SDL_Keycode, shift: bool) void {
+        if (kinds[a.page] == .dock and a.focus == .specimen and a.dockKey(code, shift)) return;
         if (kinds[a.page] == .list_box and a.focus == .specimen) {
             const r = a.specimen();
             switch (code) {
@@ -1629,7 +1765,7 @@ const App = struct {
                     const count = a.sidebar.count();
                     a.sidebar.focus = (a.sidebar.focus + if (back) count - 1 else @as(usize, 1)) % count;
                 },
-                .table, .scroll_area => {},
+                .table, .scroll_area, .dock => {},
                 .menu, .context_menu => if (activate) a.actions_menu.open(a.specimen()),
                 .date_picker => if (activate) a.date_picker.open(),
                 .button => if (activate) a.button.begin(),
@@ -1651,6 +1787,7 @@ const App = struct {
         return switch (kinds[a.page]) {
             .card, .frame, .empty, .group, .spinner, .skeleton, .kbd, .avatar, .separator, .alert, .progress, .badge, .meter => false,
             .slider => !a.opacity.disabled,
+            .dock => true,
             .table, .property_list => false,
             .breadcrumb => a.trail.current > 0,
             .button => !a.button.disabled,
@@ -1873,6 +2010,7 @@ const ExplorerAccess = struct {
             .table => .{ .name = "Clip inventory", .role = .table, .disabled = false, .focused = false },
             .list_box => app.clips.node(),
             .property_list => .{ .name = "Clip properties", .role = .group, .disabled = false, .focused = false },
+            .dock => .{ .name = "Editor panels", .role = .group, .disabled = false, .focused = false },
             .scroll_area => .{ .name = "Scenes", .role = .scroll_area, .disabled = false, .focused = focused },
             .sidebar => .{ .name = "Track navigation", .role = .group, .disabled = false, .focused = false },
             .kbd => app.shortcut.node(),
@@ -2122,6 +2260,7 @@ const ExplorerAccess = struct {
             .date_picker => if (app.date_picker.opened) @as(usize, app.date_picker.calendar.cursor.daysInMonth()) else 0,
             .sidebar => app.sidebar.count(),
             .list_box => app.clips.count(),
+            .dock => App.dock_titles.len,
             .property_list => clip_properties.len,
             .scroll_area => app.scroll.visible,
             .toolbar => app.tools.items.len,
@@ -2147,6 +2286,7 @@ const ExplorerAccess = struct {
                     break :blk ui.AccessibleNode{ .role = .toggle_button, .name = d.format(&date_label), .disabled = false, .focused = focused and grid.cursor.day == i + 1, .pressed = if (grid.selected) |chosen| std.meta.eql(chosen, d) else false };
                 },
                 .list_box => app.clips.child(i, clip_names[i], focused),
+                .dock => ui.AccessibleNode{ .name = App.dock_titles[i], .role = .group, .disabled = false, .focused = focused and app.dock_focus == i },
                 .property_list => ui.AccessibleNode{ .name = ui.PropertyList.entryName(clip_properties[i], &a.entry_name), .role = .label, .disabled = false, .focused = false },
                 .sidebar => ui.AccessibleNode{ .name = app.sidebar.label(i), .role = .toggle_button, .pressed = if (i == 0) app.sidebar.expanded else i == app.sidebar.selected + 1, .disabled = false, .focused = focused and i == app.sidebar.focus },
                 .scroll_area => ui.AccessibleNode{ .name = app.scroll.rows[app.scroll.first + i], .role = .label, .disabled = false, .focused = false },
@@ -2373,6 +2513,12 @@ pub fn main(init: std.process.Init) !void {
     const hand = s.SDL_CreateSystemCursor(s.SDL_SYSTEM_CURSOR_POINTER);
     const ibeam = s.SDL_CreateSystemCursor(s.SDL_SYSTEM_CURSOR_TEXT);
     defer s.SDL_DestroyCursor(ibeam);
+    const move_cursor = s.SDL_CreateSystemCursor(s.SDL_SYSTEM_CURSOR_MOVE);
+    defer s.SDL_DestroyCursor(move_cursor);
+    const columns_cursor = s.SDL_CreateSystemCursor(s.SDL_SYSTEM_CURSOR_EW_RESIZE);
+    defer s.SDL_DestroyCursor(columns_cursor);
+    const rows_cursor = s.SDL_CreateSystemCursor(s.SDL_SYSTEM_CURSOR_NS_RESIZE);
+    defer s.SDL_DestroyCursor(rows_cursor);
     defer s.SDL_DestroyCursor(hand);
     var previous = s.SDL_GetTicks();
     var dirty = true;
@@ -2434,7 +2580,9 @@ pub fn main(init: std.process.Init) !void {
             if (app.preset.fieldset.editRect(app.specimen(), i).contains(app.pointer_x, app.pointer_y)) break true;
         } else false;
         const over_search = kinds[app.page] == .command and app.commands.dialog.opened and app.textBounds().contains(app.pointer_x, app.pointer_y);
-        const cursor = if (over_search or over_credit or over_form or ((app.textPage() or app.suggestionPage()) and edit_bounds.contains(app.pointer_x, app.pointer_y))) ibeam else if (clickable or (app.textPage() and app.labelRect().contains(app.pointer_x, app.pointer_y))) hand else s.SDL_GetDefaultCursor();
+        const dock_divider: ?ui.Dock.Divider = if (kinds[app.page] != .dock) null else if (app.dock_press) |press| (if (press == .divider) press.divider else null) else app.dock_divider;
+        const dock_moving = kinds[app.page] == .dock and (app.dockHeld() != null or (app.dock_press == null and app.dockTitleAt(app.pointer_x, app.pointer_y) != null));
+        const cursor = if (dock_divider) |divider| (if (app.dock.axis(divider) == .row) columns_cursor else rows_cursor) else if (dock_moving) move_cursor else if (over_search or over_credit or over_form or ((app.textPage() or app.suggestionPage()) and edit_bounds.contains(app.pointer_x, app.pointer_y))) ibeam else if (clickable or (app.textPage() and app.labelRect().contains(app.pointer_x, app.pointer_y))) hand else s.SDL_GetDefaultCursor();
         if (cursor != null and cursor != last_cursor) {
             _ = s.SDL_SetCursor(cursor);
             last_cursor = cursor;
@@ -2538,6 +2686,10 @@ pub fn main(init: std.process.Init) !void {
             const old = app.clips.list.scroll.value;
             animating = app.clips.advance(app.specimen(), now - previous, instant) or animating;
             dirty = dirty or old != app.clips.list.scroll.value;
+        }
+        if (kinds[app.page] == .dock and app.dock.advance(app.dockHeld(), now - previous, instant)) {
+            animating = true;
+            dirty = true;
         }
         if (kinds[app.page] == .icon) {
             app.refreshIcons();
@@ -2738,6 +2890,7 @@ pub fn main(init: std.process.Init) !void {
                         dirty = dirty or i != app.preview_scale.active;
                         app.preview_scale.active = i;
                     };
+                    if (kinds[app.page] == .dock) dirty = app.dockPointer() or dirty;
                     if (kinds[app.page] == .icon) {
                         const over = app.iconAt(app.pointer_x, app.pointer_y);
                         dirty = dirty or !std.meta.eql(over, app.icon_hover);
@@ -2909,6 +3062,12 @@ pub fn main(init: std.process.Init) !void {
                         }
                     } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .switch_control and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
                         if (app.specimen().contains(@intFromFloat(event.button.x), @intFromFloat(event.button.y))) app.toggle.press(true);
+                    } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .dock and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
+                        if (app.dockPress(@intFromFloat(event.button.x), @intFromFloat(event.button.y))) {
+                            app.focus = .specimen;
+                            app.keyboard_focus = false;
+                            _ = s.SDL_CaptureMouse(true);
+                        }
                     } else if (event.button.button == s.SDL_BUTTON_LEFT and kinds[app.page] == .slider and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
                         if (app.opacity.begin(app.specimen(), @intFromFloat(event.button.x), @intFromFloat(event.button.y))) {
                             app.focus = .specimen;
@@ -2942,6 +3101,13 @@ pub fn main(init: std.process.Init) !void {
                             _ = s.SDL_CaptureMouse(false);
                             continue;
                         }
+                        if (app.dock_press != null) {
+                            app.dockRelease();
+                            app.press_target = null;
+                            _ = s.SDL_CaptureMouse(false);
+                            _ = app.dockPointer();
+                            continue;
+                        }
                         const target = app.pressTarget(x, y);
                         const same = if (app.press_target) |pressed| std.meta.eql(pressed, target) else false;
                         app.press_target = null;
@@ -2970,6 +3136,32 @@ pub fn main(init: std.process.Init) !void {
 fn sdlError() error{SDL} {
     std.log.err("{s}", .{s.SDL_GetError()});
     return error.SDL;
+}
+
+test "the dock specimen moves panels by their titles and by keyboard" {
+    var app = App{ .alignment = .{ .name = "Alignment", .items = &.{} } };
+    for (kinds, 0..) |kind, i| if (kind == .dock) {
+        app.page = i;
+        break;
+    };
+    var buffer: [64]u8 = undefined;
+    // Drag the timeline's title onto the viewer's left side.
+    const timeline = app.dockTitle(2);
+    try std.testing.expect(app.dockPress(timeline.x + 20, timeline.y + 10));
+    const viewer = app.dock.layout(app.specimen())[1];
+    app.pointer_x = viewer.x + 12;
+    app.pointer_y = viewer.y + @divTrunc(viewer.h, 2);
+    try std.testing.expect(app.dockPointer());
+    try std.testing.expectEqual(ui.Dock.Drop{ .target = 1, .side = .left }, app.dock_drop.?);
+    app.dockRelease();
+    try std.testing.expectEqualStrings("r0.340(0,r0.500(2,1))", try app.dock.format(&buffer));
+    // Shift and an arrow docks the focused panel along that edge.
+    app.focus = .specimen;
+    app.dock_focus = 0;
+    app.key(s.SDLK_DOWN, true);
+    try std.testing.expectEqualStrings("c0.750(r0.500(2,1),0)", try app.dock.format(&buffer));
+    app.key(s.SDLK_RIGHT, false);
+    try std.testing.expectEqual(@as(ui.Dock.Panel, 1), app.dock_focus);
 }
 
 test "the icon search matches Lucide names, with spaces for dashes" {

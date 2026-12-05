@@ -112,6 +112,7 @@ pub const Component = enum {
     command,
     scroll_area,
     sidebar,
+    dock,
     table,
     kbd,
     icon,
@@ -171,6 +172,7 @@ pub const Component = enum {
             .command => "Command",
             .scroll_area => "Scroll area",
             .sidebar => "Sidebar",
+            .dock => "Dock",
             .table => "Table",
             .kbd => "Kbd",
             .icon => "Icon",
@@ -456,9 +458,11 @@ pub const OtpField = @import("otp.zig").OtpField;
 pub const Popover = @import("floating.zig").Popover;
 pub const ListBox = @import("list_box.zig").ListBox;
 pub const VirtualList = @import("virtual_list.zig").VirtualList;
+pub const Dock = @import("dock.zig").Dock;
 
 test {
     _ = @import("virtual_list.zig");
+    _ = @import("dock.zig");
 }
 pub const PropertyList = @import("list_box.zig").PropertyList;
 pub const fitText = @import("list_box.zig").fitText;
