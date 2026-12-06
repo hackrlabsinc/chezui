@@ -244,6 +244,19 @@ pub const Canvas = struct {
         }
     }
 
+    /// A circle of `width` pixels inside `r`: a faint full track, then
+    /// `fraction` of it clockwise from 12 o'clock in `rgb`.
+    pub fn ring(c: Canvas, r: Rect, fraction: f32, width: f32, track_rgb: u24, rgb: u24) void {
+        const size: f32 = @floatFromInt(@min(r.w, r.h));
+        const radius = (size - width) / 2;
+        const cx = @as(f32, @floatFromInt(r.x)) + @as(f32, @floatFromInt(r.w)) / 2;
+        const cy = @as(f32, @floatFromInt(r.y)) + @as(f32, @floatFromInt(r.h)) / 2;
+        var points: [192][2]f32 = undefined;
+        c.polyline(ui.stroke.arc(&points, cx, cy, radius, 0, 1, 2), width, track_rgb);
+        const filled = std.math.clamp(fraction, 0, 1);
+        if (filled > 0) c.polyline(ui.stroke.arc(&points, cx, cy, radius, 0, filled, 2), width, rgb);
+    }
+
     /// The points a `polyline` or `fillUnder` sends to the GPU at once.
     const batch = 64;
 

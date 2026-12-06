@@ -48,6 +48,21 @@ fn normal(from: [2]f32, to: [2]f32) ?[2]f32 {
     return .{ -dy / length, dx / length };
 }
 
+/// Points along a circle around (`cx`, `cy`), from `start` turns clockwise
+/// from 12 o'clock through `sweep` turns, filling as much of `out` as the arc
+/// needs: about one point per `step` pixels of its length, and at least two.
+pub fn arc(out: [][2]f32, cx: f32, cy: f32, radius: f32, start: f32, sweep: f32, step: f32) [][2]f32 {
+    const length = @abs(sweep) * 2 * std.math.pi * radius;
+    const wanted: usize = @intFromFloat(@ceil(length / @max(0.5, step)));
+    const n = std.math.clamp(wanted + 1, 2, out.len);
+    for (out[0..n], 0..) |*point, i| {
+        const turn = start + sweep * @as(f32, @floatFromInt(i)) / @as(f32, @floatFromInt(n - 1));
+        const angle = turn * 2 * std.math.pi;
+        point.* = .{ cx + radius * @sin(angle), cy - radius * @cos(angle) };
+    }
+    return out[0..n];
+}
+
 fn expectNear(expected: [2]f32, actual: [2]f32) !void {
     try std.testing.expectApproxEqAbs(expected[0], actual[0], 1e-5);
     try std.testing.expectApproxEqAbs(expected[1], actual[1], 1e-5);
@@ -71,4 +86,15 @@ test "sharp corners are cut short, and points without a segment still get an edg
     try expectNear(.{ 0, 1 }, miter(&repeated, 0));
     try expectNear(.{ 0, 1 }, miter(&repeated, 1));
     try expectNear(.{ 0, 0 }, miter(&[_][2]f32{.{ 5, 5 }}, 0));
+}
+
+test "arcs start at 12 o'clock and run clockwise" {
+    var buffer: [256][2]f32 = undefined;
+    const quarter = arc(&buffer, 10, 10, 5, 0, 0.25, 1);
+    try expectNear(.{ 10, 5 }, quarter[0]);
+    try expectNear(.{ 15, 10 }, quarter[quarter.len - 1]);
+    try std.testing.expect(quarter.len >= 8);
+    // A tiny arc still has two points, and a long one stops at the buffer's end.
+    try std.testing.expectEqual(@as(usize, 2), arc(&buffer, 0, 0, 5, 0, 0.0001, 1).len);
+    try std.testing.expectEqual(@as(usize, 4), arc(buffer[0..4], 0, 0, 500, 0, 1, 1).len);
 }

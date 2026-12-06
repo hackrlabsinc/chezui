@@ -921,7 +921,13 @@ const App = struct {
             .segmented_control => a.views.draw(c, a.specimen(), interactive_theme),
             .switch_control => a.toggle.draw(c, a.specimen(), interactive_theme),
             .checkbox => a.checkbox.draw(c, a.specimen(), interactive_theme),
-            .progress => (ui.Progress{ .fraction = a.export_bar.value }).draw(c, a.specimen(), theme),
+            .progress => {
+                // A bar, and the same progress as a ring for tight spots.
+                var bar = a.specimen();
+                bar.w -= 44;
+                (ui.Progress{ .fraction = a.export_bar.value }).draw(c, bar, theme);
+                (ui.ProgressRing{ .label = "Exporting", .fraction = a.export_bar.value }).draw(c, .{ .x = bar.x + bar.w + 16, .y = bar.y + @divTrunc(bar.h, 2) - 14, .w = 28, .h = 28 }, theme);
+            },
             .badge => (ui.Badge{ .label = "In review" }).draw(c, a.specimen(), theme),
             .button => a.button.draw(c, a.specimen(), interactive_theme, a.focus == .specimen),
             .spinner => (ui.Spinner{}).draw(c, a.specimen(), theme, a.loading_tick, a.reduced_motion),

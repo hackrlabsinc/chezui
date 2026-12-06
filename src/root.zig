@@ -356,6 +356,7 @@ test {
 pub const Range = @import("range.zig").Range;
 pub const Slider = @import("range.zig").Slider;
 pub const Meter = @import("range.zig").Meter;
+pub const ProgressRing = @import("range.zig").ProgressRing;
 pub const RadioGroup = @import("choices.zig").RadioGroup;
 pub const CheckboxGroup = @import("choices.zig").CheckboxGroup;
 pub const ChoiceOption = @import("choices.zig").Option;

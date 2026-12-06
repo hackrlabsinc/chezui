@@ -22,6 +22,28 @@ pub const Meter = struct {
     }
 };
 
+/// Progress shown as a ring, for small places such as a toolbar button.
+pub const ProgressRing = struct {
+    label: [:0]const u8,
+    /// How much is done, from 0 to 1.
+    fraction: f32,
+
+    pub fn node(self: ProgressRing) ui.AccessibleNode {
+        return .{ .name = self.label, .role = .meter, .focused = false, .disabled = false, .range = .{ .min = 0, .max = 100, .value = @round(std.math.clamp(self.fraction, 0, 1) * 100) } };
+    }
+
+    pub fn draw(self: ProgressRing, c: anytype, r: ui.Rect, t: ui.Theme) void {
+        const width: f32 = if (@min(r.w, r.h) >= 32) 3 else 2;
+        c.ring(r, self.fraction, width, ui.blend(t.panel, t.muted, 0.35), t.ink);
+    }
+};
+
+test "a progress ring reports whole percentages" {
+    const ring = ProgressRing{ .label = "Exports", .fraction = 0.426 };
+    try std.testing.expectEqual(@as(f64, 43), ring.node().range.?.value);
+    try std.testing.expectEqual(@as(f64, 100), (ProgressRing{ .label = "", .fraction = 3 }).node().range.?.value);
+}
+
 pub const Slider = struct {
     label: [:0]const u8,
     range: Range = .{},
