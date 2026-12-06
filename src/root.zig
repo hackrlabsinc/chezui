@@ -9,7 +9,27 @@ pub const Rect = struct {
     pub fn contains(r: Rect, x: i32, y: i32) bool {
         return x >= r.x and x < r.x + r.w and y >= r.y and y < r.y + r.h;
     }
+
+    /// The rectangle grown by `by` on every side.
+    pub fn outset(r: Rect, by: i32) Rect {
+        return .{ .x = r.x - by, .y = r.y - by, .w = r.w + 2 * by, .h = r.h + 2 * by };
+    }
+
+    /// The rectangle grown by `focus_outset`, so a clip around controls keeps
+    /// their focus rings whole.
+    pub fn withFocusRoom(r: Rect) Rect {
+        return r.outset(focus_outset);
+    }
 };
+
+/// How far focus rings reach outside their control. Clip regions holding
+/// controls must reach this far past them, or the rings are cut off.
+pub const focus_outset = 4;
+
+test "focus rings fit in the room clips leave for them" {
+    const r = Rect{ .x = 10, .y = 20, .w = 100, .h = 40 };
+    try std.testing.expectEqual(Rect{ .x = 6, .y = 16, .w = 108, .h = 48 }, r.withFocusRoom());
+}
 
 pub const Theme = struct {
     background: u24,
