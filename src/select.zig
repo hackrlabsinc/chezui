@@ -1,3 +1,4 @@
+const std = @import("std");
 const ui = @import("root.zig");
 
 pub const Select = struct {
@@ -13,13 +14,17 @@ pub const Select = struct {
         for (options, 0..) |option, i| if (!option.disabled) return .{ .name = name, .options = options, .selected = i, .active = i };
         return error.NoEnabledOption;
     }
+    /// Coss selects open and close without a transition, so `reveal` jumps
+    /// with them and hosts don't need to advance it.
     pub fn open(self: *Select) void {
         self.active = self.selected;
         self.opened = true;
+        self.reveal.set(1);
     }
     pub fn cancel(self: *Select) void {
         self.active = self.selected;
         self.opened = false;
+        self.reveal.set(0);
     }
     pub fn commit(self: *Select, i: usize) bool {
         if (!self.opened or i >= self.options.len or self.options[i].disabled) return false;
@@ -97,3 +102,11 @@ pub const Select = struct {
         }
     }
 };
+
+test "an opened select shows its options without the host animating it" {
+    var select = try Select.init("Frame rate", &.{ .{ .label = "24" }, .{ .label = "30" } });
+    select.open();
+    try std.testing.expectEqual(@as(f32, 1), select.reveal.value);
+    try std.testing.expect(select.commit(1));
+    try std.testing.expectEqual(@as(f32, 0), select.reveal.value);
+}

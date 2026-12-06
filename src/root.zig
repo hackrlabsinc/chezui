@@ -346,6 +346,9 @@ pub const Field = @import("field.zig").Field;
 pub const Fieldset = @import("fieldset.zig").Fieldset;
 pub const Form = @import("form.zig").Form;
 pub const Select = @import("select.zig").Select;
+test {
+    _ = @import("select.zig");
+}
 pub const Combobox = @import("combobox.zig").Combobox;
 pub const Autocomplete = @import("autocomplete.zig").Autocomplete;
 pub const Dialog = @import("dialog.zig").Dialog;
