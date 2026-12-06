@@ -487,7 +487,10 @@ pub const OtpField = @import("otp.zig").OtpField;
 pub const Popover = @import("floating.zig").Popover;
 pub const ListBox = @import("list_box.zig").ListBox;
 pub const VirtualList = @import("virtual_list.zig").VirtualList;
-pub const ScrollIndicator = @import("virtual_list.zig").ScrollIndicator;
+pub const Scrollbar = @import("scrollbar.zig").Scrollbar;
+test {
+    _ = @import("scrollbar.zig");
+}
 pub const Dock = @import("dock.zig").Dock;
 
 test {

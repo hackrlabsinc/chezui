@@ -15,6 +15,7 @@ pub const VirtualList = struct {
     /// Scroll position in pixels, eased toward `target`.
     scroll: ui.Transition = .{},
     target: f32 = 0,
+    bar: ui.Scrollbar = .{},
 
     pub fn columns(self: VirtualList, width: i32) usize {
         if (self.min_item_width <= 0) return 1;
@@ -87,58 +88,56 @@ pub const VirtualList = struct {
     /// Wheel steps scroll by half an item each.
     pub fn wheel(self: *VirtualList, r: ui.Rect, steps: f32) void {
         self.target = std.math.clamp(self.target - steps * @as(f32, @floatFromInt(self.item_height)) / 2, 0, self.maxScroll(r));
+        self.bar.show();
     }
 
-    /// Eases the scroll toward its target. Returns whether it's still moving.
+    /// Eases the scroll toward its target, and the scrollbar's animations.
+    /// Returns whether either is still moving.
     pub fn advance(self: *VirtualList, r: ui.Rect, dt: u64, reduced: bool) bool {
         self.target = std.math.clamp(self.target, 0, self.maxScroll(r));
-        return self.scroll.advance(self.target, dt, ui.duration.popup, reduced);
+        const scrolling = self.scroll.advance(self.target, dt, ui.duration.popup, reduced);
+        return self.bar.advance(dt, reduced) or scrolling;
     }
 
     /// Jumps to the top, such as after the items change.
     pub fn reset(self: *VirtualList) void {
         self.target = 0;
         self.scroll = .{};
+        self.bar.show();
     }
 
-    /// A thin scrollbar at the right edge, shown only when the content overflows.
+    /// What the scrollbar scrolls, for its geometry.
+    pub fn barView(self: VirtualList, r: ui.Rect) ui.Scrollbar.View {
+        return .{ .r = r, .content = self.contentHeight(r.w), .offset = self.scroll.value };
+    }
+
+    /// The pointer moved; returns whether the scrollbar changed.
+    pub fn pointBar(self: *VirtualList, r: ui.Rect, x: i32, y: i32) bool {
+        return self.bar.point(self.barView(r), x, y);
+    }
+
+    /// A press on the scrollbar picks it up and scrolls there at once.
+    /// Returns false when the press isn't on the bar.
+    pub fn beginBar(self: *VirtualList, r: ui.Rect, x: i32, y: i32) bool {
+        const to = self.bar.begin(self.barView(r), x, y) orelse return false;
+        self.jump(to);
+        return true;
+    }
+
+    pub fn dragBar(self: *VirtualList, r: ui.Rect, y: i32) void {
+        if (self.bar.drag(self.barView(r), y)) |to| self.jump(to);
+    }
+
+    /// Dragging follows the pointer exactly, without easing.
+    fn jump(self: *VirtualList, to: f32) void {
+        self.target = to;
+        self.scroll.set(to);
+    }
+
     pub fn drawScrollbar(self: VirtualList, c: anytype, r: ui.Rect, t: ui.Theme) void {
-        (ScrollIndicator{ .content = self.contentHeight(r.w), .offset = self.scroll.value }).draw(c, r, t);
+        self.bar.draw(c, self.barView(r), t);
     }
 };
-
-/// A thin bar at the right of a view scrolled by pixels, showing how much of
-/// its content is in view and where. It shows only when the content overflows.
-pub const ScrollIndicator = struct {
-    /// The height of everything the view scrolls through.
-    content: i32,
-    /// How far the view is scrolled down, in pixels.
-    offset: f32,
-
-    pub fn thumb(self: ScrollIndicator, r: ui.Rect) ?ui.Rect {
-        if (self.content <= r.h) return null;
-        const h = @max(24, @divTrunc(r.h * r.h, self.content));
-        const travel: f32 = @floatFromInt(r.h - h);
-        const fraction = std.math.clamp(self.offset / @as(f32, @floatFromInt(self.content - r.h)), 0, 1);
-        return .{ .x = r.x + r.w - 6, .y = r.y + @as(i32, @intFromFloat(@round(fraction * travel))), .w = 4, .h = h };
-    }
-
-    pub fn draw(self: ScrollIndicator, c: anytype, r: ui.Rect, t: ui.Theme) void {
-        if (self.thumb(r)) |bar| c.pill(bar, ui.blend(t.panel, t.muted, 0.5));
-    }
-};
-
-test "a scroll indicator shows only when content overflows, and spans the view at the ends" {
-    const r = ui.Rect{ .x = 0, .y = 100, .w = 300, .h = 200 };
-    try std.testing.expectEqual(@as(?ui.Rect, null), (ScrollIndicator{ .content = 200, .offset = 0 }).thumb(r));
-    const top = (ScrollIndicator{ .content = 400, .offset = 0 }).thumb(r).?;
-    try std.testing.expectEqual(@as(i32, 100), top.y);
-    try std.testing.expectEqual(@as(i32, 100), top.h);
-    const bottom = (ScrollIndicator{ .content = 400, .offset = 200 }).thumb(r).?;
-    try std.testing.expectEqual(r.y + r.h, bottom.y + bottom.h);
-    // A little overflow still gets a bar long enough to see.
-    try std.testing.expect((ScrollIndicator{ .content = 10_000, .offset = 0 }).thumb(r).?.h >= 24);
-}
 
 test "a grid lays out only the rows in view" {
     const r = ui.Rect{ .x = 10, .y = 20, .w = 400, .h = 200 };

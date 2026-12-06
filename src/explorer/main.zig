@@ -436,6 +436,15 @@ const App = struct {
         a.icon_grid.drawScrollbar(clipped, grid, theme);
     }
 
+    /// The scrolling list on this page, if it has one, with where it's drawn.
+    fn scrolledList(a: *App) ?struct { list: *ui.VirtualList, r: ui.Rect } {
+        return switch (kinds[a.page]) {
+            .icon => .{ .list = &a.icon_grid, .r = a.iconGrid() },
+            .list_box => .{ .list = &a.clips.list, .r = a.specimen() },
+            else => null,
+        };
+    }
+
     /// Icon `i`'s name, shortened to fit `width` at 11 points. Fitting measures text,
     /// so each name's fitted length is kept until the width changes.
     fn iconLabel(a: *App, c: Canvas, i: usize, width: i32) []const u8 {
@@ -2870,6 +2879,15 @@ pub fn main(init: std.process.Init) !void {
                     const visible = app.floatVisible();
                     const was_over = app.specimen().contains(app.pointer_x, app.pointer_y);
                     _ = app.pointer(@intFromFloat(@floor(event.motion.x)), @intFromFloat(@floor(event.motion.y)));
+                    // The list's scrollbar follows the pointer, and a held bar scrolls with it.
+                    if (app.scrolledList()) |scrolled| {
+                        if (scrolled.list.bar.dragging()) {
+                            scrolled.list.dragBar(scrolled.r, app.pointer_y);
+                            dirty = true;
+                            continue;
+                        }
+                        if (scrolled.list.pointBar(scrolled.r, app.pointer_x, app.pointer_y)) dirty = true;
+                    }
                     if (app.window_controls.point(app.wordmark(), app.pointer_x, app.pointer_y)) {
                         if (surface.windowControls()) |bounds| app.window_controls.bounds = bounds;
                         surface.showWindowControls(app.window_controls.hovered, app.reduced_motion);
@@ -3007,6 +3025,14 @@ pub fn main(init: std.process.Init) !void {
                     _ = s.SDL_CaptureMouse(false);
                 },
                 s.SDL_EVENT_MOUSE_BUTTON_DOWN => {
+                    // A press on a list's scrollbar picks it up, and does nothing else.
+                    if (event.button.button == s.SDL_BUTTON_LEFT) if (app.scrolledList()) |scrolled| {
+                        var press = event;
+                        if (s.SDL_ConvertEventToRenderCoordinates(renderer, &press) and scrolled.list.beginBar(scrolled.r, @intFromFloat(@floor(press.button.x)), @intFromFloat(@floor(press.button.y)))) {
+                            dirty = true;
+                            continue;
+                        }
+                    };
                     if (event.button.button == s.SDL_BUTTON_LEFT) {
                         var press = event;
                         app.press_target = if (s.SDL_ConvertEventToRenderCoordinates(renderer, &press)) app.pressTarget(@intFromFloat(@floor(press.button.x)), @intFromFloat(@floor(press.button.y))) else null;
@@ -3093,6 +3119,11 @@ pub fn main(init: std.process.Init) !void {
                     }
                 },
                 s.SDL_EVENT_MOUSE_BUTTON_UP => if (event.button.button == s.SDL_BUTTON_LEFT) {
+                    if (app.scrolledList()) |scrolled| if (scrolled.list.bar.dragging()) {
+                        scrolled.list.bar.end();
+                        dirty = true;
+                        continue;
+                    };
                     app.toggle.press(false);
                     // Releasing the button ends a drag selection; later motion only hovers.
                     if (app.text_drag) {
