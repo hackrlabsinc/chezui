@@ -63,6 +63,22 @@ pub fn arc(out: [][2]f32, cx: f32, cy: f32, radius: f32, start: f32, sweep: f32,
     return out[0..n];
 }
 
+/// The radii of a dot's rings, from the center out: where the fill ends,
+/// where the outline is fully in, where the outline ends, and where its edge
+/// has faded out. Each change in color is spread across `feather` pixels, so
+/// the dot stays smooth at any size.
+pub fn dotRings(radius: f32, outline: f32, feather: f32) [4]f32 {
+    const edge = radius - feather / 2;
+    // An outline thinner than the feather still shows, blended into the fill.
+    const inner = @max(0, edge - @max(outline, feather));
+    return .{ @max(0, inner - feather / 2), @min(edge, inner + feather / 2), edge, radius + feather / 2 };
+}
+
+/// How many sides a dot of `radius` device pixels needs to look round.
+pub fn dotSides(radius: f32) usize {
+    return std.math.clamp(@as(usize, @intFromFloat(@ceil(radius * 2.5))), 8, 32);
+}
+
 fn expectNear(expected: [2]f32, actual: [2]f32) !void {
     try std.testing.expectApproxEqAbs(expected[0], actual[0], 1e-5);
     try std.testing.expectApproxEqAbs(expected[1], actual[1], 1e-5);
@@ -97,4 +113,14 @@ test "arcs start at 12 o'clock and run clockwise" {
     // A tiny arc still has two points, and a long one stops at the buffer's end.
     try std.testing.expectEqual(@as(usize, 2), arc(&buffer, 0, 0, 5, 0, 0.0001, 1).len);
     try std.testing.expectEqual(@as(usize, 4), arc(buffer[0..4], 0, 0, 500, 0, 1, 1).len);
+}
+
+test "dot rings grow outward and keep a thin outline" {
+    const rings = dotRings(4, 1, 1);
+    for (rings[1..], rings[0 .. rings.len - 1]) |outer, inner| try std.testing.expect(outer >= inner);
+    try std.testing.expectApproxEqAbs(@as(f32, 4.5), rings[3], 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, 3.5), rings[2], 1e-5);
+    // A tiny dot still has a center.
+    try std.testing.expect(dotRings(0.5, 1, 1)[0] == 0);
+    try std.testing.expect(dotSides(1) == 8 and dotSides(100) == 32);
 }

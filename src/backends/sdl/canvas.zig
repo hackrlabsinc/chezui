@@ -244,6 +244,69 @@ pub const Canvas = struct {
         }
     }
 
+    /// Many outlined dots at once: each a disc of `radius` pixels filled with
+    /// `fill_rgb`, inside an outline `edge` pixels wide in `outline_rgb`.
+    /// They go to the GPU in a few large batches, so thousands cost little more
+    /// than one.
+    pub fn dots(c: Canvas, centers: []const [2]f32, radius: f32, edge: f32, fill_rgb: u24, outline_rgb: u24) void {
+        if (centers.len == 0 or c.opacity <= 0) return;
+        const feather = 1 / c.density;
+        const r = radius * c.scale;
+        const rings = ui.stroke.dotRings(r, edge * c.scale, feather);
+        const sides = ui.stroke.dotSides(r * c.density);
+        const alpha = std.math.clamp(c.opacity, 0, 1);
+        // Center, then each ring's color, from the inside out.
+        const colors = [_]s.SDL_FColor{ fcolor(fill_rgb, alpha), fcolor(fill_rgb, alpha), fcolor(outline_rgb, alpha), fcolor(outline_rgb, alpha), fcolor(outline_rgb, 0) };
+        // Unit directions around the circle, shared by every dot.
+        var around: [32][2]f32 = undefined;
+        for (around[0..sides], 0..) |*d, i| {
+            const angle = @as(f32, @floatFromInt(i)) / @as(f32, @floatFromInt(sides)) * 2 * std.math.pi;
+            d.* = .{ @cos(angle), @sin(angle) };
+        }
+        const per_dot = 1 + rings.len * sides;
+        const dots_per_batch = 24;
+        var vertices: [dots_per_batch * (1 + 4 * 32)]s.SDL_Vertex = undefined;
+        var indices: [dots_per_batch * 32 * (3 + 3 * 6)]c_int = undefined;
+        var start: usize = 0;
+        while (start < centers.len) {
+            const end = @min(centers.len, start + dots_per_batch);
+            var nv: usize = 0;
+            var ni: usize = 0;
+            for (centers[start..end]) |middle| {
+                const p = c.point(middle[0], middle[1]);
+                const base: c_int = @intCast(nv);
+                vertices[nv] = .{ .position = .{ .x = p[0], .y = p[1] }, .color = colors[0] };
+                nv += 1;
+                for (rings, 0..) |radius_k, k| for (around[0..sides]) |d| {
+                    vertices[nv] = .{ .position = .{ .x = p[0] + d[0] * radius_k, .y = p[1] + d[1] * radius_k }, .color = colors[k + 1] };
+                    nv += 1;
+                };
+                const n: c_int = @intCast(sides);
+                for (0..sides) |side| {
+                    const i: c_int = @intCast(side);
+                    const next = @mod(i + 1, n);
+                    // The center fans out to the first ring.
+                    for ([3]c_int{ base, base + 1 + i, base + 1 + next }) |index| {
+                        indices[ni] = index;
+                        ni += 1;
+                    }
+                    // Each ring joins the next with two triangles per side.
+                    for (0..rings.len - 1) |k| {
+                        const inner = base + 1 + @as(c_int, @intCast(k)) * n;
+                        const outer = inner + n;
+                        for ([6]c_int{ inner + i, outer + i, outer + next, inner + i, outer + next, inner + next }) |index| {
+                            indices[ni] = index;
+                            ni += 1;
+                        }
+                    }
+                }
+            }
+            std.debug.assert(nv <= vertices.len and nv == (end - start) * per_dot);
+            _ = s.SDL_RenderGeometry(c.renderer, null, &vertices, @intCast(nv), &indices, @intCast(ni));
+            start = end;
+        }
+    }
+
     /// A circle of `width` pixels inside `r`: a faint full track, then
     /// `fraction` of it clockwise from 12 o'clock in `rgb`.
     pub fn ring(c: Canvas, r: Rect, fraction: f32, width: f32, track_rgb: u24, rgb: u24) void {

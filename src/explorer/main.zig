@@ -3313,4 +3313,6 @@ fn drawLevels(c: Canvas, r: ui.Rect, theme: ui.Theme) void {
     faint.opacity *= 0.2;
     faint.fillUnder(&points, bottom, theme.muted);
     c.polyline(&points, 1.5, theme.ink);
+    // A dot on every point, drawn together.
+    c.dots(&points, 3.5, 1, theme.panel, theme.ink);
 }
