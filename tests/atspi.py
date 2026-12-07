@@ -162,6 +162,13 @@ wait(lambda: find(wheel, "Shadows amount").queryValue().currentValue == 0, "Home
 subprocess.run(["xdotool", "key", "Up", "Up"], check=True)
 wait(lambda: find(wheel, "Shadows hue").queryValue().currentValue == 90 and find(wheel, "Shadows amount").queryValue().currentValue == 10, "arrows move the puck")
 print("Color wheel: hue and amount sliders follow the keyboard")
+curve = specimen("Curve editor", "Contrast curve", spi.ROLE_SLIDER)
+assert curve.queryValue().currentValue == 0
+subprocess.run(["xdotool", "key", "Tab", "Next"], check=True)
+wait(lambda: curve.queryValue().currentValue == 18, "Page Down chooses the next point")
+subprocess.run(["xdotool", "key", "Up", "Up"], check=True)
+wait(lambda: curve.queryValue().currentValue == 20, "arrows raise the chosen point")
+print("Curve editor: the keyboard chooses points and moves them")
 
 meter = specimen("Meter", "Cache usage", spi.ROLE_LEVEL_BAR)
 level = meter.queryValue()

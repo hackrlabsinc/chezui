@@ -205,6 +205,13 @@ const App = struct {
     details: [3]ui.Toggle = .{ .{ .label = "Include video", .pressed = true }, .{ .label = "Include audio", .pressed = true }, .{ .label = "Show timecode" } },
     opacity: ui.Slider = .{ .label = "Clip opacity", .range = .{ .value = 65 }, .step = 5 },
     shadows: ui.ColorWheel = .{ .label = "Shadows", .x = 0.3, .y = -0.2 },
+    tone: ui.Curve = blk: {
+        var curve = ui.Curve{};
+        _ = curve.add(0.25, 0.18);
+        _ = curve.add(0.75, 0.84);
+        break :blk curve;
+    },
+    curve_editor: ui.CurveEditor = .{ .label = "Contrast curve" },
     storage: ui.Meter = .{ .label = "Cache usage", .range = .{ .value = 72 } },
     hover: [3]f32 = .{ 0, 0, 0 },
     hovered: ?usize = null,
@@ -868,6 +875,7 @@ const App = struct {
             .button, .toggle, .dialog, .alert_dialog, .sheet, .drawer, .command => 118,
             .toggle_group => 212,
             .color_wheel => 132,
+            .curve_editor => 160,
             .form, .fieldset, .field, .input_group, .otp_field, .number_field, .textarea, .input, .label, .icon, .tabs, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
         };
         const h: i32 = switch (kinds[a.page]) {
@@ -887,10 +895,11 @@ const App = struct {
             .badge => 28,
             .segmented_control, .button, .toggle, .toggle_group, .dialog, .alert_dialog, .sheet, .drawer, .command => 38,
             .color_wheel => 132,
+            .curve_editor => 160,
             .form, .fieldset, .field, .input_group, .otp_field, .number_field, .textarea, .input, .label, .icon, .tabs, .accordion, .collapsible, .radio_group, .checkbox_group, .slider, .meter => unreachable,
         };
         // The wheel's card is taller, so it's centered lower.
-        const middle: i32 = if (kinds[a.page] == .color_wheel) 272 else 224;
+        const middle: i32 = if (kinds[a.page] == .color_wheel) 272 else if (kinds[a.page] == .curve_editor) 286 else 224;
         return .{ .x = @min(a.width - 48, 824) - w, .y = middle - @divTrunc(h, 2), .w = w, .h = h };
     }
     fn choicePage(a: *const App) bool {
@@ -938,7 +947,7 @@ const App = struct {
         c.text(240, 22, "Component explorer", theme.muted);
         c.typeAt(240, 85, kinds[a.page].title(), theme.ink, 32, false);
         c.text(240, 154, "Preview", theme.muted);
-        const surface = Rect{ .x = 240, .y = 184, .w = @min(608, a.width - 264), .h = if (kinds[a.page] == .list_box) 248 else if (kinds[a.page] == .property_list) a.specimen().h + 48 else if (kinds[a.page] == .dock) a.specimen().h + 32 else if (kinds[a.page] == .sidebar or kinds[a.page] == .scroll_area or kinds[a.page] == .table) 160 else if (kinds[a.page] == .calendar) a.specimen().h + 40 else if (a.containerPage()) 132 else if (kinds[a.page] == .alert) 108 else if (kinds[a.page] == .form) a.preset.height() + 44 else if (kinds[a.page] == .fieldset) a.credits.height() + 44 else if (kinds[a.page] == .field) 148 else if (a.textPage()) a.specimen().h + 70 else if (kinds[a.page] == .tabs) 170 else if (a.disclosurePage()) a.disclosureHeight() + 44 else if (a.choicePage()) 192 else if (a.rangePage()) 128 else if (kinds[a.page] == .color_wheel) 176 else 80 };
+        const surface = Rect{ .x = 240, .y = 184, .w = @min(608, a.width - 264), .h = if (kinds[a.page] == .list_box) 248 else if (kinds[a.page] == .property_list) a.specimen().h + 48 else if (kinds[a.page] == .dock) a.specimen().h + 32 else if (kinds[a.page] == .sidebar or kinds[a.page] == .scroll_area or kinds[a.page] == .table) 160 else if (kinds[a.page] == .calendar) a.specimen().h + 40 else if (a.containerPage()) 132 else if (kinds[a.page] == .alert) 108 else if (kinds[a.page] == .form) a.preset.height() + 44 else if (kinds[a.page] == .fieldset) a.credits.height() + 44 else if (kinds[a.page] == .field) 148 else if (a.textPage()) a.specimen().h + 70 else if (kinds[a.page] == .tabs) 170 else if (a.disclosurePage()) a.disclosureHeight() + 44 else if (a.choicePage()) 192 else if (a.rangePage()) 128 else if (kinds[a.page] == .color_wheel) 176 else if (kinds[a.page] == .curve_editor) 204 else 80 };
         if (theme.relief) c.shadow(surface, 12, 4, 3, theme);
         c.rounded(surface, 12, theme.panel);
         if (kinds[a.page] != .list_box and kinds[a.page] != .dock and kinds[a.page] != .property_list and kinds[a.page] != .table and kinds[a.page] != .scroll_area and kinds[a.page] != .sidebar and kinds[a.page] != .calendar and !a.containerPage() and kinds[a.page] != .alert and !a.textPage() and !a.disclosurePage() and kinds[a.page] != .tabs and kinds[a.page] != .fieldset and kinds[a.page] != .form) c.text(260, 214, switch (kinds[a.page]) {
@@ -977,6 +986,7 @@ const App = struct {
             .checkbox_group => a.overlays.name,
             .slider => a.opacity.label,
             .color_wheel => a.shadows.label,
+            .curve_editor => a.curve_editor.label,
             .meter => a.storage.label,
         }, theme.ink);
         var interactive_theme = theme;
@@ -1075,6 +1085,7 @@ const App = struct {
             .checkbox_group => a.overlays.drawHovered(c, a.specimen(), theme, a.focus == .specimen, &a.hover),
             .slider => a.opacity.draw(c, a.specimen(), interactive_theme, a.focus == .specimen),
             .color_wheel => a.shadows.draw(c, a.specimen(), interactive_theme, a.focus == .specimen),
+            .curve_editor => a.curve_editor.draw(c, a.specimen(), a.tone, interactive_theme.ink, interactive_theme, a.focus == .specimen),
             .meter => a.storage.draw(c, a.specimen(), theme),
             .field => a.export_name.draw(c, a.labelRect(), a.specimen(), theme, a.focus == .specimen, a.keyboard_focus),
             .select => a.preview_scale.draw(c, a.specimen(), theme, a.focus == .specimen and a.keyboard_focus, a.hover[0]),
@@ -1453,7 +1464,7 @@ const App = struct {
                 .switch_control => a.toggle.activate(),
                 .checkbox => a.checkbox.activate(),
                 .otp_field, .form, .fieldset, .field => {},
-                .color_wheel => _ = a.shadows.begin(a.specimen(), x, y),
+                .color_wheel, .curve_editor => {},
                 .toolbar => if (a.tools.hit(a.specimen(), x, y)) |i| a.navAction(i),
                 .breadcrumb => for (0..a.trail.current) |i| {
                     if (a.trail.cell(a.specimen(), i).contains(x, y)) {
@@ -1805,6 +1816,18 @@ const App = struct {
             return;
         }
         const back = code == s.SDLK_LEFT or code == s.SDLK_UP;
+        // Page Up and Page Down choose a curve point; arrows move it.
+        if (a.focus == .specimen and kinds[a.page] == .curve_editor) {
+            switch (code) {
+                s.SDLK_PAGEUP, s.SDLK_PAGEDOWN => a.curve_editor.choose(a.tone, code == s.SDLK_PAGEDOWN),
+                s.SDLK_LEFT => a.curve_editor.nudge(&a.tone, -0.01, 0),
+                s.SDLK_RIGHT => a.curve_editor.nudge(&a.tone, 0.01, 0),
+                s.SDLK_UP => a.curve_editor.nudge(&a.tone, 0, 0.01),
+                s.SDLK_DOWN => a.curve_editor.nudge(&a.tone, 0, -0.01),
+                else => return,
+            }
+            return;
+        }
         // Arrows nudge the wheel's puck; Home puts it back in the middle.
         if (a.focus == .specimen and kinds[a.page] == .color_wheel) {
             switch (code) {
@@ -1879,7 +1902,7 @@ const App = struct {
                 .checkbox_group => {
                     if (activate) _ = a.overlays.activate(a.overlays.cursor) else _ = a.overlays.move(!back, true);
                 },
-                .list_box, .property_list, .autocomplete, .combobox, .select, .form, .fieldset, .field, .input_group, .otp_field, .number_field, .textarea, .input, .label, .icon, .tabs, .accordion, .collapsible, .card, .frame, .empty, .group, .spinner, .skeleton, .kbd, .avatar, .separator, .alert, .progress, .badge, .slider, .meter, .color_wheel => {},
+                .list_box, .property_list, .autocomplete, .combobox, .select, .form, .fieldset, .field, .input_group, .otp_field, .number_field, .textarea, .input, .label, .icon, .tabs, .accordion, .collapsible, .card, .frame, .empty, .group, .spinner, .skeleton, .kbd, .avatar, .separator, .alert, .progress, .badge, .slider, .meter, .color_wheel, .curve_editor => {},
             },
         }
     }
@@ -1888,7 +1911,7 @@ const App = struct {
         return switch (kinds[a.page]) {
             .card, .frame, .empty, .group, .spinner, .skeleton, .kbd, .avatar, .separator, .alert, .progress, .badge, .meter => false,
             .slider => !a.opacity.disabled,
-            .color_wheel => true,
+            .color_wheel, .curve_editor => true,
             .dock => true,
             .table, .property_list => false,
             .breadcrumb => a.trail.current > 0,
@@ -2127,6 +2150,7 @@ const ExplorerAccess = struct {
             .checkbox_group => app.overlays.node(),
             .slider => app.opacity.node(focused),
             .color_wheel => app.shadows.node(focused),
+            .curve_editor => app.curve_editor.node(app.tone, focused),
             .tabs => .{ .name = app.tabs.name, .role = .tab_list, .disabled = false, .focused = false },
             .meter => app.storage.node(),
             .segmented_control => .{ .name = "View", .role = .group, .disabled = false, .focused = false },
@@ -3036,6 +3060,10 @@ pub fn main(init: std.process.Init) !void {
                         app.shadows.drag(app.specimen(), app.pointer_x, app.pointer_y);
                         dirty = true;
                     }
+                    if (kinds[app.page] == .curve_editor and app.curve_editor.dragging) {
+                        app.curve_editor.drag(app.specimen(), &app.tone, app.pointer_x, app.pointer_y);
+                        dirty = true;
+                    }
                 },
                 s.SDL_EVENT_WINDOW_MOUSE_LEAVE => {
                     if (app.window_controls.leave()) {
@@ -3106,6 +3134,7 @@ pub fn main(init: std.process.Init) !void {
                     app.button.down = false;
                     app.opacity.dragging = false;
                     app.shadows.end();
+                    app.curve_editor.end();
                     _ = s.SDL_CaptureMouse(false);
                 },
                 s.SDL_EVENT_MOUSE_BUTTON_DOWN => {
@@ -3200,6 +3229,19 @@ pub fn main(init: std.process.Init) !void {
                             app.focus = .specimen;
                             _ = s.SDL_CaptureMouse(true);
                         }
+                    } else if (event.button.button == s.SDL_BUTTON_LEFT and (kinds[app.page] == .color_wheel or kinds[app.page] == .curve_editor) and s.SDL_ConvertEventToRenderCoordinates(renderer, &event)) {
+                        // The wheel and the curve follow the pointer from the press.
+                        const px: i32 = @intFromFloat(event.button.x);
+                        const py: i32 = @intFromFloat(event.button.y);
+                        const took = if (kinds[app.page] == .color_wheel)
+                            app.shadows.begin(app.specimen(), px, py)
+                        else
+                            app.curve_editor.begin(app.specimen(), &app.tone, px, py, event.button.clicks >= 2);
+                        if (took) {
+                            app.focus = .specimen;
+                            dirty = true;
+                            _ = s.SDL_CaptureMouse(true);
+                        }
                     }
                 },
                 s.SDL_EVENT_MOUSE_BUTTON_UP => if (event.button.button == s.SDL_BUTTON_LEFT) {
@@ -3230,6 +3272,12 @@ pub fn main(init: std.process.Init) !void {
                         }
                         if (app.drawer.drag_start != null) {
                             app.drawer.release();
+                            _ = s.SDL_CaptureMouse(false);
+                            continue;
+                        }
+                        if (app.shadows.dragging or app.curve_editor.dragging) {
+                            app.shadows.end();
+                            app.curve_editor.end();
                             _ = s.SDL_CaptureMouse(false);
                             continue;
                         }
