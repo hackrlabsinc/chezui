@@ -38,7 +38,8 @@ enum ChezRole {
   CHEZ_TABLE_ROW,
   CHEZ_COLUMN_HEADER,
   CHEZ_TABLE_CELL,
-  CHEZ_SCROLL_AREA
+  CHEZ_SCROLL_AREA,
+  CHEZ_CHECK_MENU_ITEM
 };
 
 ChezAccessible *chez_node(ChezAccessible *parent, enum ChezRole role,

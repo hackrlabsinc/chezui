@@ -90,6 +90,9 @@ const PressTarget = struct {
     index: u64 = 0,
 };
 
+/// The Menu specimen's on/off item, Snap to markers, after its three actions.
+var marker_checks = [_]?bool{ null, null, null, true };
+
 const App = struct {
     page: usize = 1,
     width: i32 = 960,
@@ -110,7 +113,7 @@ const App = struct {
     scroll: ui.ScrollArea = .{ .rows = &.{ "Scene 01", "Scene 02", "Scene 03", "Scene 04", "Scene 05", "Scene 06", "Scene 07", "Scene 08" } },
     sidebar: ui.Sidebar = .{ .labels = &.{ "Video", "Dialogue", "Music" } },
     table: ui.Table(3) = .{ .headers = .{ "Clip", "Track", "Duration" }, .rows = &.{ .{ "Interview A", "Video", "04:32" }, .{ "Room tone", "Audio", "00:48" }, .{ "Opening titles", "Overlay", "00:12" } } },
-    actions_menu: ui.Menu = .{ .labels = &.{ "Add marker", "Remove marker", "Clear markers" } },
+    actions_menu: ui.Menu = .{ .labels = &.{ "Add marker", "Remove marker", "Clear markers", "Snap to markers" }, .checked = &marker_checks },
     context_hold: ?struct { x: i32, y: i32, deadline: u64 } = null,
     held_open: bool = false,
     applied_action: [:0]const u8 = "Timeline actions",
@@ -572,6 +575,7 @@ const App = struct {
             0 => a.markers +|= 1,
             1 => a.markers -|= 1,
             2 => a.markers = 0,
+            3 => marker_checks[3] = !marker_checks[3].?,
             else => return,
         }
         a.applied_action = a.actions_menu.labels[i];
@@ -2010,7 +2014,7 @@ const ExplorerAccess = struct {
     form_button: *access.Node = undefined,
     menu_node: ?*access.Node = null,
     month_buttons: ?[2]*access.Node = null,
-    menu_items: [3]*access.Node = undefined,
+    menu_items: [4]*access.Node = undefined,
     floating_node: ?*access.Node = null,
     form_result: ?*access.Node = null,
     nav_count: usize = 0,
@@ -2147,8 +2151,8 @@ const ExplorerAccess = struct {
             if (app.actions_menu.anchor != null) {
                 const fresh = a.menu_node == null;
                 if (fresh) a.menu_node = access.add(a.specimen.?, .{ .role = .menu, .name = "Marker actions", .disabled = false, .focused = false }, 0);
-                for (app.actions_menu.labels, 0..) |label, i| {
-                    const n = ui.AccessibleNode{ .name = label, .role = .menu_item, .disabled = false, .focused = focused and i == app.actions_menu.active };
+                for (0..app.actions_menu.labels.len) |i| {
+                    const n = app.actions_menu.node(i, focused);
                     if (fresh) a.menu_items[i] = access.add(a.menu_node.?, n, @intCast(control_id + i + 1)) else access.update(a.menu_items[i], n);
                 }
             } else if (a.menu_node) |old| {

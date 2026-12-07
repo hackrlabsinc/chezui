@@ -30,7 +30,7 @@ static bool actionable(AtkObject *obj) {
          role == ATK_ROLE_RADIO_BUTTON || role == ATK_ROLE_CHECK_BOX ||
          role == ATK_ROLE_PAGE_TAB || role == ATK_ROLE_COMBO_BOX ||
          role == ATK_ROLE_LIST_ITEM || role == ATK_ROLE_LINK ||
-         role == ATK_ROLE_MENU_ITEM;
+         role == ATK_ROLE_MENU_ITEM || role == ATK_ROLE_CHECK_MENU_ITEM;
 }
 typedef ChezAccessible ChezTable;
 typedef ChezAccessibleClass ChezTableClass;
@@ -341,7 +341,7 @@ ChezAccessible *chez_node(ChezAccessible *parent, enum ChezRole role,
       ATK_ROLE_NOTIFICATION,  ATK_ROLE_TOOL_BAR,      ATK_ROLE_LINK,
       ATK_ROLE_TOOL_TIP,      ATK_ROLE_MENU,          ATK_ROLE_MENU_ITEM,
       ATK_ROLE_TABLE,         ATK_ROLE_TABLE_ROW,     ATK_ROLE_COLUMN_HEADER,
-      ATK_ROLE_TABLE_CELL,    ATK_ROLE_SCROLL_PANE};
+      ATK_ROLE_TABLE_CELL,    ATK_ROLE_SCROLL_PANE,   ATK_ROLE_CHECK_MENU_ITEM};
   ChezAccessible *node = g_object_new(
       role == CHEZ_SLIDER || role == CHEZ_METER || role == CHEZ_SPIN_BUTTON
           ? chez_range_get_type()

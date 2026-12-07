@@ -562,8 +562,13 @@ for page, label, opener in [("Menu", "Actions", "Return"), ("Context menu", "Tim
     subprocess.run(["xdotool", "key", "Tab", opener], check=True)
     menu = wait(lambda: find(trigger, "Marker actions"), "open actions menu")
     assert menu.getRole() == spi.ROLE_MENU
+    snap = find(menu, "Snap to markers")
+    assert snap.getRole() == spi.ROLE_CHECK_MENU_ITEM and state(snap, spi.STATE_CHECKED) == (page == "Menu")
     subprocess.run(["xdotool", "key", "Down", "Return"], check=True)
     wait(lambda: trigger.description == "Remove marker" and state(trigger, spi.STATE_FOCUSED), "execute focused action")
+    # The on/off item turns off and on.
+    subprocess.run(["xdotool", "key", opener, "Up", "Return"], check=True)
+    wait(lambda: trigger.description == "Snap to markers", "toggle the on/off item")
     if page == "Context menu":
         subprocess.run(["xdotool", "mousemove", "--window", wid, "750", "224", "click", "3"], check=True)
         wait(lambda: find(trigger, "Marker actions"), "right click opens context menu")

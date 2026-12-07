@@ -519,6 +519,9 @@ pub const DatePicker = @import("calendar.zig").DatePicker;
 
 pub const Menu = @import("menu.zig").Menu;
 pub const ContextMenu = @import("menu.zig").ContextMenu;
+test {
+    _ = @import("menu.zig");
+}
 
 pub const ScrollArea = @import("data_views.zig").ScrollArea;
 pub const Sidebar = @import("data_views.zig").Sidebar;
