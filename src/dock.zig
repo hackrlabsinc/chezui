@@ -43,8 +43,9 @@ pub const Dock = struct {
     away: [max_panels]?Away = @splat(null),
 
     /// A hidden panel's old place: on which side of its neighbors, with what
-    /// share of the space, and which panels those neighbors were.
-    const Away = struct { side: Side, share: f32, beside: Set };
+    /// share of the space, which panels those neighbors were, and which other
+    /// panels were shown then.
+    const Away = struct { side: Side, share: f32, beside: Set, others: Set = 0 };
     /// Panels as bits: bit `p` is panel `p`.
     const Set = @Int(.unsigned, max_panels);
 
@@ -406,14 +407,18 @@ pub const Dock = struct {
         if (self.parent(at) == null) return false;
         self.from = self.frames(r);
         self.travel.set(0);
+        const others = self.panelsIn(self.root) & ~(@as(Set, 1) << @intCast(panel));
         self.away[panel] = self.takeOut(at);
+        if (self.away[panel]) |*was| was.others = others;
         if (self.hovered == panel) self.hovered = null;
         return true;
     }
 
     /// Shows a hidden `panel` where it was, beside the panels it was next to.
-    /// When none of them are left, or it was hidden before this dock was made,
-    /// it goes at `fallback`, beside a panel or along an edge of the dock.
+    /// That needs the same other panels shown as when it was hidden, as when
+    /// panels come back in the reverse of the order they went. Otherwise, or
+    /// when it was hidden before this dock was made, it goes at `fallback`,
+    /// beside a panel or along an edge of the dock.
     pub fn show(self: *Dock, r: Rect, panel: Panel, fallback: Drop) void {
         if (self.shown(panel)) return;
         self.from = self.frames(r);
@@ -421,7 +426,9 @@ pub const Dock = struct {
         var side = if (fallback.side == .center) Side.right else fallback.side;
         var portion = share(fallback);
         var target = if (fallback.target) |p| self.leaf(p) orelse self.root else self.root;
-        if (self.away[panel]) |was| if (self.smallestHolding(was.beside)) |near| {
+        const same = if (self.away[panel]) |was| was.others == self.panelsIn(self.root) else false;
+        if (same) if (self.smallestHolding(self.away[panel].?.beside)) |near| {
+            const was = self.away[panel].?;
             target = near;
             side = was.side;
             portion = was.share;
@@ -430,10 +437,11 @@ pub const Dock = struct {
         self.away[panel] = null;
     }
 
-    /// The smallest part of the tree holding every shown panel of `panels`.
+    /// The smallest part of the tree holding all of `panels`, or null when any
+    /// of them is hidden.
     fn smallestHolding(self: *const Dock, panels: Set) ?Index {
-        const wanted = panels & self.panelsIn(self.root);
-        if (wanted == 0) return null;
+        const wanted = panels;
+        if (wanted == 0 or wanted & self.panelsIn(self.root) != wanted) return null;
         var best: ?Index = null;
         var best_size: usize = max_panels + 1;
         for (self.nodes, 0..) |node, i| {
@@ -562,6 +570,16 @@ test "hidden panels come back where they were" {
     // The last panel can't be hidden.
     var single = try Dock.parse("0", 1);
     try std.testing.expect(!single.hide(r, 0));
+    // Shown in another order, a panel goes where it's told.
+    var order = try Dock.parse(text, 4);
+    try std.testing.expect(order.hide(r, 0) and order.hide(r, 2));
+    order.show(r, 0, .{ .target = 1, .side = .left });
+    try std.testing.expectEqualStrings("c0.660(r0.500(0,1),3)", try order.format(&buffer));
+    // Beside only some of its old neighbors, a panel goes where it's told.
+    var three = try Dock.parse("r0.500(0,r0.500(1,2))", 3);
+    try std.testing.expect(three.hide(r, 2) and three.hide(r, 1));
+    three.show(r, 2, .{ .target = null, .side = .bottom });
+    try std.testing.expectEqualStrings("c0.750(0,2)", try three.format(&buffer));
     // A panel hidden before the dock was made goes where it's told.
     var partial = try Dock.parse("r0.500(0,1)", 3);
     partial.show(r, 2, .{ .target = null, .side = .bottom });
