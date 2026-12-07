@@ -105,6 +105,7 @@ pub const Component = enum {
     radio_group,
     checkbox_group,
     slider,
+    color_wheel,
     meter,
     accordion,
     collapsible,
@@ -165,6 +166,7 @@ pub const Component = enum {
             .radio_group => "Radio group",
             .checkbox_group => "Checkbox group",
             .slider => "Slider",
+            .color_wheel => "Color wheel",
             .meter => "Meter",
             .accordion => "Accordion",
             .collapsible => "Collapsible",
@@ -378,6 +380,10 @@ test {
 }
 pub const Range = @import("range.zig").Range;
 pub const Slider = @import("range.zig").Slider;
+pub const ColorWheel = @import("color_wheel.zig").ColorWheel;
+test {
+    _ = @import("color_wheel.zig");
+}
 pub const Meter = @import("range.zig").Meter;
 pub const ProgressRing = @import("range.zig").ProgressRing;
 pub const RadioGroup = @import("choices.zig").RadioGroup;

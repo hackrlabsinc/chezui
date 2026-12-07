@@ -174,6 +174,24 @@ pub const Canvas = struct {
 
     /// An anti-aliased line through `points`, `width` pixels wide, with mitred
     /// joins. Its edges fade out across one device pixel.
+    /// Triangles, each three of `points` in turn, with each corner's color in
+    /// `colors` blended smoothly across: hue discs and gradients.
+    pub fn shaded(c: Canvas, points: []const [2]f32, colors: []const u24) void {
+        if (c.opacity <= 0) return;
+        const alpha = std.math.clamp(c.opacity, 0, 1);
+        var start: usize = 0;
+        while (start + 3 <= @min(points.len, colors.len)) {
+            const end = start + @min(batch * 3, (@min(points.len, colors.len) - start) / 3 * 3);
+            var vertices: [batch * 3]s.SDL_Vertex = undefined;
+            for (start..end, 0..) |i, k| {
+                const p = c.point(points[i][0], points[i][1]);
+                vertices[k] = .{ .position = .{ .x = p[0], .y = p[1] }, .color = fcolor(colors[i], alpha) };
+            }
+            _ = s.SDL_RenderGeometry(c.renderer, null, &vertices, @intCast(end - start), null, 0);
+            start = end;
+        }
+    }
+
     pub fn polyline(c: Canvas, points: []const [2]f32, width: f32, rgb: u24) void {
         if (points.len < 2 or c.opacity <= 0) return;
         const feather = 1 / c.density;

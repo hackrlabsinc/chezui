@@ -152,6 +152,17 @@ value.currentValue = 42
 wait(lambda: value.currentValue == 40, "external value assignment snaps to step")
 print("Clip opacity: slider 0–100, step 5; keyboard 65→70→0, drag 0→50→100, AT-SPI 42→40")
 
+wheel = specimen("Color wheel", "Shadows", spi.ROLE_GROUPING)
+hue = find(wheel, "Shadows hue").queryValue()
+amount = find(wheel, "Shadows amount").queryValue()
+assert (hue.maximumValue, amount.maximumValue) == (360, 100)
+assert amount.currentValue == 36 and hue.currentValue == 326, (amount.currentValue, hue.currentValue)
+subprocess.run(["xdotool", "key", "Tab", "Home"], check=True)
+wait(lambda: find(wheel, "Shadows amount").queryValue().currentValue == 0, "Home centers the wheel")
+subprocess.run(["xdotool", "key", "Up", "Up"], check=True)
+wait(lambda: find(wheel, "Shadows hue").queryValue().currentValue == 90 and find(wheel, "Shadows amount").queryValue().currentValue == 10, "arrows move the puck")
+print("Color wheel: hue and amount sliders follow the keyboard")
+
 meter = specimen("Meter", "Cache usage", spi.ROLE_LEVEL_BAR)
 level = meter.queryValue()
 assert (level.minimumValue, level.maximumValue, level.currentValue) == (0, 100, 72)
