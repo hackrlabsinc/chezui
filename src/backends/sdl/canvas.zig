@@ -23,13 +23,18 @@ pub const Canvas = struct {
     dy: f32 = 0,
     clip: ?Rect = null,
     icons: ?*IconCache = null,
+    /// Where the window's top left is in the canvas's coordinates. Apps that
+    /// spread one coordinate space over several windows set this per window,
+    /// so every window's controls keep their own coordinates.
+    shift_x: f32 = 0,
+    shift_y: f32 = 0,
 
     pub fn color(c: Canvas, rgb: u24) void {
         _ = s.SDL_SetRenderDrawColor(c.renderer, @truncate(rgb >> 16), @truncate(rgb >> 8), @truncate(rgb), @intFromFloat(255 * std.math.clamp(c.opacity, 0, 1)));
     }
 
     pub fn point(c: Canvas, x: f32, y: f32) [2]f32 {
-        return .{ c.origin_x + (x - c.origin_x) * c.scale + c.dx, c.origin_y + (y - c.origin_y) * c.scale + c.dy };
+        return .{ c.origin_x + (x - c.origin_x) * c.scale + c.dx - c.shift_x, c.origin_y + (y - c.origin_y) * c.scale + c.dy - c.shift_y };
     }
 
     pub fn rect(c: Canvas, r: Rect) s.SDL_FRect {
@@ -73,14 +78,18 @@ pub const Canvas = struct {
     /// SDL stores clip rectangles in the current render scale's units.
     pub fn applyClip(c: Canvas, units: f32) void {
         const r = c.clip orelse return;
-        const k = units;
-        const clip = s.SDL_Rect{
-            .x = @intFromFloat(@floor(@as(f32, @floatFromInt(r.x)) * k)),
-            .y = @intFromFloat(@floor(@as(f32, @floatFromInt(r.y)) * k)),
-            .w = @intFromFloat(@ceil(@as(f32, @floatFromInt(r.w)) * k)),
-            .h = @intFromFloat(@ceil(@as(f32, @floatFromInt(r.h)) * k)),
-        };
+        var clip = clipRect(r, c.shift_x, c.shift_y, units);
         _ = s.SDL_SetRenderClipRect(c.renderer, &clip);
+    }
+
+    /// `r` in the window, `units` to a logical pixel.
+    fn clipRect(r: Rect, shift_x: f32, shift_y: f32, units: f32) s.SDL_Rect {
+        return .{
+            .x = @intFromFloat(@floor((@as(f32, @floatFromInt(r.x)) - shift_x) * units)),
+            .y = @intFromFloat(@floor((@as(f32, @floatFromInt(r.y)) - shift_y) * units)),
+            .w = @intFromFloat(@ceil(@as(f32, @floatFromInt(r.w)) * units)),
+            .h = @intFromFloat(@ceil(@as(f32, @floatFromInt(r.h)) * units)),
+        };
     }
 
     pub fn fill(c: Canvas, r: Rect, rgb: u24) void {
@@ -409,3 +418,14 @@ pub const Canvas = struct {
         c.typeAt(r.x + @divFloor(r.w, 2), r.y + @divFloor(r.h, 2), label, rgb, 14, true);
     }
 };
+
+test "a shifted canvas draws and clips at its window's own coordinates" {
+    var c = Canvas{ .renderer = undefined, .engine = undefined, .font = undefined, .density = 2, .shader = null, .shift_x = 32768, .shift_y = 0 };
+    try std.testing.expectEqual([2]f32{ 10, 20 }, c.point(32778, 20));
+    // Popups scale about their anchor, and still land in the window.
+    c.scale = 0.5;
+    c.origin_x = 32800;
+    try std.testing.expectEqual([2]f32{ 37, 10 }, c.point(32810, 20));
+    const clip = Canvas.clipRect(.{ .x = 32778, .y = 20, .w = 30, .h = 40 }, 32768, 0, 2);
+    try std.testing.expect(clip.x == 20 and clip.y == 40 and clip.w == 60 and clip.h == 80);
+}

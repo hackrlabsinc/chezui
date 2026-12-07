@@ -494,17 +494,29 @@ pub const Dock = struct {
 
     /// The button at the right of a panel's title row that hides it, for a panel at `r`.
     pub fn closeRect(r: Rect) Rect {
-        return .{ .x = r.x + r.w - 8 - 26, .y = r.y + 6, .w = 26, .h = 24 };
+        return actionRect(r, 0);
+    }
+
+    /// Where a title-row button goes: 0 is the close button's place, and each
+    /// next one sits to the left of the one before.
+    pub fn actionRect(r: Rect, slot: u8) Rect {
+        return .{ .x = r.x + r.w - 8 - 26 - @as(i32, slot) * 28, .y = r.y + 6, .w = 26, .h = 24 };
+    }
+
+    /// Draws a title-row button for `panel` at `r`, such as one that moves it
+    /// to a window of its own, fading in with the panel's grip.
+    pub fn drawAction(self: *const Dock, c: anytype, panel: Panel, r: Rect, label: [:0]const u8, glyph: ui.Icon, hovered: bool, t: ui.Theme) void {
+        const reveal = self.grip[panel].value;
+        if (reveal <= 0) return;
+        var faint = c;
+        faint.opacity *= reveal;
+        (ui.Button{ .label = label, .icon = glyph, .label_hidden = true, .subdued = true }).drawQuiet(faint, r, t, if (hovered) 0.8 else 0);
     }
 
     /// Draws panel `panel`'s close button at `r`, fading in with its grip;
     /// `hovered` shows its background. `name` is the panel's, for its label.
     pub fn drawClose(self: *const Dock, c: anytype, panel: Panel, r: Rect, hovered: bool, t: ui.Theme) void {
-        const reveal = self.grip[panel].value;
-        if (reveal <= 0) return;
-        var faint = c;
-        faint.opacity *= reveal;
-        (ui.Button{ .label = "Hide", .icon = ui.Icon.lucide.x, .label_hidden = true, .subdued = true }).drawQuiet(faint, r, t, if (hovered) 0.8 else 0);
+        self.drawAction(c, panel, r, "Hide", ui.Icon.lucide.x, hovered, t);
     }
 
     /// Shows where a dragged panel would land.
@@ -536,6 +548,13 @@ fn expectTiles(dock: *const Dock, r: Rect, panels: usize) !void {
         try std.testing.expect(a.x >= r.x and a.y >= r.y and a.x + a.w <= r.x + r.w and a.y + a.h <= r.y + r.h);
         for (all[i + 1 .. panels]) |b| try std.testing.expect(disjoint(a, b));
     }
+}
+
+test "title-row buttons line up leftward from the close button" {
+    const r = Rect{ .x = 100, .y = 50, .w = 300, .h = 200 };
+    try std.testing.expectEqual(Dock.closeRect(r), Dock.actionRect(r, 0));
+    const next = Dock.actionRect(r, 1);
+    try std.testing.expect(next.x + next.w < Dock.closeRect(r).x and next.y == Dock.closeRect(r).y);
 }
 
 test "layouts read back as they were written" {

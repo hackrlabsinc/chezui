@@ -35,6 +35,10 @@ pub const Tree = struct {
         return .{ .root = node(), .window = node(), .available = false };
     }
     pub fn deinit(_: Tree) void {}
+    pub fn addWindow(_: Tree, _: [:0]const u8) *Node {
+        return node();
+    }
+    pub fn removeWindow(_: Tree, _: *Node) void {}
 };
 
 pub fn add(_: *Node, _: ui.AccessibleNode, _: c_uint) *Node {

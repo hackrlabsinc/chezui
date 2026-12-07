@@ -49,4 +49,5 @@ pub fn build(b: *std.Build) void {
     const unavailable = b.createModule(.{ .root_source_file = b.path("src/platform/unavailable.zig"), .target = target, .optimize = optimize });
     unavailable.addImport("chezui", ui);
     tests.step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = unavailable })).step);
+    tests.step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = backend })).step);
 }

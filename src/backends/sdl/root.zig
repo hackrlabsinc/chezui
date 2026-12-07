@@ -2,6 +2,9 @@
 const std = @import("std");
 pub const c = @import("sdl");
 pub const Canvas = @import("canvas.zig").Canvas;
+test {
+    _ = @import("canvas.zig");
+}
 pub const ShapeShader = @import("shape_shader.zig").ShapeShader;
 pub const IconCache = @import("icons.zig").IconCache;
 const macos = @import("macos.zig");

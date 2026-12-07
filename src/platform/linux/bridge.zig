@@ -41,6 +41,16 @@ pub const Tree = struct {
     pub fn deinit(self: Tree) void {
         chez_atspi_stop(self.root);
     }
+
+    /// Another window of the app, beside the first, such as a panel moved
+    /// out of it. Remove it with `removeWindow` when it closes.
+    pub fn addWindow(self: Tree, title: [:0]const u8) *Node {
+        return chez_node(self.root, .window, title.ptr, 0);
+    }
+
+    pub fn removeWindow(self: Tree, window: *Node) void {
+        chez_remove(self.root, window);
+    }
 };
 
 pub fn add(parent: *Node, info: ui.AccessibleNode, id: c_uint) *Node {
