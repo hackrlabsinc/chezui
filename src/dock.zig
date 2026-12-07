@@ -1,7 +1,8 @@
 //! Panels that tile an area as a tree of splits. People resize them by dragging
 //! the gaps between them, and rearrange them by dragging one onto another: onto
 //! a side of a panel to split it, onto its middle to swap the two, or onto an
-//! edge of the whole dock to run along that edge. Layouts save as short text.
+//! edge of the whole dock to run along that edge. Panels can be hidden and shown
+//! again where they were. Layouts save as short text.
 const std = @import("std");
 const ui = @import("root.zig");
 const Rect = ui.Rect;
@@ -38,6 +39,14 @@ pub const Dock = struct {
     /// After a move, panels glide from where they were (`from`) to their new places.
     from: [max_panels]Rect = @splat(.{ .x = 0, .y = 0, .w = 0, .h = 0 }),
     travel: ui.Transition = .{ .value = 1, .from = 1, .target = 1 },
+    /// Where each hidden panel was, so `show` puts it back there.
+    away: [max_panels]?Away = @splat(null),
+
+    /// A hidden panel's old place: on which side of its neighbors, with what
+    /// share of the space, and which panels those neighbors were.
+    const Away = struct { side: Side, share: f32, beside: Set };
+    /// Panels as bits: bit `p` is panel `p`.
+    const Set = @Int(.unsigned, max_panels);
 
     /// How far from the dock's outer edge a drop runs along that edge.
     pub const edge_reach = 28;
@@ -52,19 +61,19 @@ pub const Dock = struct {
     // --- Text form ---------------------------------------------------------------
 
     /// Reads a layout such as `c0.66(r0.22(0,1),2)`: a digit is a panel; `r` and
-    /// `c` are row and column splits, with the share of the first part.
+    /// `c` are row and column splits, with the share of the first part. Panels
+    /// below `panels` that the text leaves out are hidden.
     pub fn parse(text: []const u8, panels: usize) error{InvalidLayout}!Dock {
         var dock = Dock{};
         var reader = Reader{ .text = text };
         dock.root = try dock.read(&reader);
         if (reader.i != text.len) return error.InvalidLayout;
-        // Every panel appears exactly once.
+        // No panel appears twice.
         var seen: [max_panels]bool = @splat(false);
         for (dock.nodes) |node| if (node == .panel) {
             if (node.panel >= panels or seen[node.panel]) return error.InvalidLayout;
             seen[node.panel] = true;
         };
-        for (seen[0..panels]) |present| if (!present) return error.InvalidLayout;
         return dock;
     }
 
@@ -335,26 +344,108 @@ pub const Dock = struct {
             self.nodes[to] = .{ .panel = dragged };
             return;
         }
-        // Take the panel out: its sibling takes its parent's place.
-        const up = self.parent(from) orelse return;
+        _ = self.takeOut(from) orelse return;
+        const target = if (drop.target) |p| self.leaf(p) orelse return else self.root;
+        self.insert(target, dragged, drop.side, share(drop));
+    }
+
+    /// Takes leaf `from` out of the tree: its sibling takes its parent's place.
+    /// Returns where it was, or null when it's the only panel.
+    fn takeOut(self: *Dock, from: Index) ?Away {
+        const up = self.parent(from) orelse return null;
         const s = self.nodes[up].split;
-        const sibling = if (s.first == from) s.second else s.first;
+        const first = s.first == from;
+        const sibling = if (first) s.second else s.first;
+        const was = Away{
+            .side = if (s.axis == .row) (if (first) .left else .right) else (if (first) .top else .bottom),
+            .share = if (first) s.ratio else 1 - s.ratio,
+            .beside = self.panelsIn(sibling),
+        };
         self.nodes[up] = self.nodes[sibling];
         self.nodes[sibling] = .free;
         self.nodes[from] = .free;
+        return was;
+    }
 
-        // Split the target, or the whole dock, with the panel on the drop's side.
-        const target = if (drop.target) |p| self.leaf(p) orelse return else self.root;
+    /// Splits node `target` with `panel` on `side`, taking `portion` of its space.
+    fn insert(self: *Dock, target: Index, panel: Panel, side: Side, portion: f32) void {
         const moved = self.add(self.nodes[target]) catch return;
-        const placed = self.add(.{ .panel = dragged }) catch return;
-        const before = drop.side == .left or drop.side == .top;
-        const portion = share(drop);
+        const placed = self.add(.{ .panel = panel }) catch return;
+        const before = side == .left or side == .top;
         self.nodes[target] = .{ .split = .{
-            .axis = if (drop.side == .left or drop.side == .right) .row else .column,
-            .ratio = if (before) portion else 1 - portion,
+            .axis = if (side == .left or side == .right) .row else .column,
+            .ratio = std.math.clamp(if (before) portion else 1 - portion, 0.05, 0.95),
             .first = if (before) placed else moved,
             .second = if (before) moved else placed,
         } };
+    }
+
+    /// The panels in node `i`'s part of the tree.
+    fn panelsIn(self: *const Dock, i: Index) Set {
+        return switch (self.nodes[i]) {
+            .free => 0,
+            .panel => |p| @as(Set, 1) << @intCast(p),
+            .split => |s| self.panelsIn(s.first) | self.panelsIn(s.second),
+        };
+    }
+
+    /// Whether `panel` is in the dock, rather than hidden.
+    pub fn shown(self: *const Dock, panel: Panel) bool {
+        return self.leaf(panel) != null;
+    }
+
+    /// How many panels are in the dock.
+    pub fn count(self: *const Dock) usize {
+        return @popCount(self.panelsIn(self.root));
+    }
+
+    /// Hides `panel`; the panels beside it take its space. Returns false when
+    /// it's already hidden, or the only panel left.
+    pub fn hide(self: *Dock, r: Rect, panel: Panel) bool {
+        const at = self.leaf(panel) orelse return false;
+        if (self.parent(at) == null) return false;
+        self.from = self.frames(r);
+        self.travel.set(0);
+        self.away[panel] = self.takeOut(at);
+        if (self.hovered == panel) self.hovered = null;
+        return true;
+    }
+
+    /// Shows a hidden `panel` where it was, beside the panels it was next to.
+    /// When none of them are left, or it was hidden before this dock was made,
+    /// it goes at `fallback`, beside a panel or along an edge of the dock.
+    pub fn show(self: *Dock, r: Rect, panel: Panel, fallback: Drop) void {
+        if (self.shown(panel)) return;
+        self.from = self.frames(r);
+        self.travel.set(0);
+        var side = if (fallback.side == .center) Side.right else fallback.side;
+        var portion = share(fallback);
+        var target = if (fallback.target) |p| self.leaf(p) orelse self.root else self.root;
+        if (self.away[panel]) |was| if (self.smallestHolding(was.beside)) |near| {
+            target = near;
+            side = was.side;
+            portion = was.share;
+        };
+        self.insert(target, panel, side, portion);
+        self.away[panel] = null;
+    }
+
+    /// The smallest part of the tree holding every shown panel of `panels`.
+    fn smallestHolding(self: *const Dock, panels: Set) ?Index {
+        const wanted = panels & self.panelsIn(self.root);
+        if (wanted == 0) return null;
+        var best: ?Index = null;
+        var best_size: usize = max_panels + 1;
+        for (self.nodes, 0..) |node, i| {
+            if (node == .free) continue;
+            const holds = self.panelsIn(@intCast(i));
+            if (wanted & holds != wanted) continue;
+            if (@popCount(holds) < best_size) {
+                best = @intCast(i);
+                best_size = @popCount(holds);
+            }
+        }
+        return best;
     }
 
     // --- Grips -------------------------------------------------------------------
@@ -372,8 +463,8 @@ pub const Dock = struct {
         var moving = self.travel.advance(1, delta_ms, move_ms, reduced);
         for (&self.grip, 0..) |*grip, i| {
             const p: Panel = @intCast(i);
-            const shown = self.hovered == p or held == p;
-            if (grip.advance(if (shown) 1 else 0, delta_ms, grip_ms, reduced)) moving = true;
+            const reveal = self.hovered == p or held == p;
+            if (grip.advance(if (reveal) 1 else 0, delta_ms, grip_ms, reduced)) moving = true;
         }
         return moving;
     }
@@ -391,6 +482,21 @@ pub const Dock = struct {
         faint.opacity *= reveal;
         const size = 14;
         faint.icon(ui.Icon.lucide.grip_vertical, .{ .x = x - 2 + @as(i32, @intFromFloat(@round(-4 * (1 - reveal)))), .y = y + 2, .w = size, .h = size }, t.muted);
+    }
+
+    /// The button at the right of a panel's title row that hides it, for a panel at `r`.
+    pub fn closeRect(r: Rect) Rect {
+        return .{ .x = r.x + r.w - 8 - 26, .y = r.y + 6, .w = 26, .h = 24 };
+    }
+
+    /// Draws panel `panel`'s close button at `r`, fading in with its grip;
+    /// `hovered` shows its background. `name` is the panel's, for its label.
+    pub fn drawClose(self: *const Dock, c: anytype, panel: Panel, r: Rect, hovered: bool, t: ui.Theme) void {
+        const reveal = self.grip[panel].value;
+        if (reveal <= 0) return;
+        var faint = c;
+        faint.opacity *= reveal;
+        (ui.Button{ .label = "Hide", .icon = ui.Icon.lucide.x, .label_hidden = true, .subdued = true }).drawQuiet(faint, r, t, if (hovered) 0.8 else 0);
     }
 
     /// Shows where a dragged panel would land.
@@ -432,8 +538,34 @@ test "layouts read back as they were written" {
     for ([_][]const u8{ "", "c0.5(0,1", "r0.5(0,0)", "r1.5(0,1)", "r0.5(0,1)x", "r0.5(0,9)" }) |bad| {
         try std.testing.expectError(error.InvalidLayout, Dock.parse(bad, 2));
     }
-    // A layout must hold every panel.
-    try std.testing.expectError(error.InvalidLayout, Dock.parse("r0.5(0,1)", 3));
+    // Panels the text leaves out are hidden.
+    const partial = try Dock.parse("r0.5(0,1)", 3);
+    try std.testing.expect(partial.shown(1) and !partial.shown(2) and partial.count() == 2);
+}
+
+test "hidden panels come back where they were" {
+    const text = "c0.660(r0.220(0,r0.720(1,2)),3)";
+    var dock = try Dock.parse(text, 4);
+    const r = Rect{ .x = 0, .y = 0, .w = 1200, .h = 800 };
+    var buffer: [64]u8 = undefined;
+    // The inspector goes; the viewer takes its space.
+    try std.testing.expect(dock.hide(r, 2));
+    try std.testing.expectEqualStrings("c0.660(r0.220(0,1),3)", try dock.format(&buffer));
+    try std.testing.expect(!dock.shown(2) and !dock.hide(r, 2));
+    try expectTiles(&dock, r, 2);
+    // Hiding the timeline too, then showing both, puts each back.
+    try std.testing.expect(dock.hide(r, 3));
+    dock.show(r, 3, .{ .target = null, .side = .bottom });
+    dock.show(r, 2, .{ .target = null, .side = .right });
+    try std.testing.expectEqualStrings(text, try dock.format(&buffer));
+    try expectTiles(&dock, r, 4);
+    // The last panel can't be hidden.
+    var single = try Dock.parse("0", 1);
+    try std.testing.expect(!single.hide(r, 0));
+    // A panel hidden before the dock was made goes where it's told.
+    var partial = try Dock.parse("r0.500(0,1)", 3);
+    partial.show(r, 2, .{ .target = null, .side = .bottom });
+    try std.testing.expectEqualStrings("c0.750(r0.500(0,1),2)", try partial.format(&buffer));
 }
 
 test "splits share their space by ratio and respect minimums" {

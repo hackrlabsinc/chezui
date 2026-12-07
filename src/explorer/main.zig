@@ -241,7 +241,25 @@ const App = struct {
     }
 
     fn dockTitleAt(a: *const App, x: i32, y: i32) ?ui.Dock.Panel {
-        for (0..dock_titles.len) |i| if (a.dockTitle(@intCast(i)).contains(x, y)) return @intCast(i);
+        for (0..dock_titles.len) |i| if (a.dock.shown(@intCast(i)) and a.dockTitle(@intCast(i)).contains(x, y)) return @intCast(i);
+        return null;
+    }
+
+    /// The panel whose title row is under (x, y): pointing anywhere along it shows
+    /// the grip and the close button.
+    fn dockRowAt(a: *const App, x: i32, y: i32) ?ui.Dock.Panel {
+        const panels = a.dock.layout(a.specimen());
+        for (0..dock_titles.len) |i| {
+            const panel = panels[i];
+            if (a.dock.shown(@intCast(i)) and (Rect{ .x = panel.x, .y = panel.y, .w = panel.w, .h = 36 }).contains(x, y)) return @intCast(i);
+        }
+        return null;
+    }
+
+    /// The panel whose close button is under (x, y).
+    fn dockCloseAt(a: *const App, x: i32, y: i32) ?ui.Dock.Panel {
+        const panels = a.dock.layout(a.specimen());
+        for (0..dock_titles.len) |i| if (a.dock.shown(@intCast(i)) and ui.Dock.closeRect(panels[i]).contains(x, y)) return @intCast(i);
         return null;
     }
 
@@ -254,6 +272,7 @@ const App = struct {
         } else null;
         for (dock_titles, 0..) |title, i| {
             const p: ui.Dock.Panel = @intCast(i);
+            if (!a.dock.shown(p)) continue;
             const panel = panels[p];
             if (a.focus == .specimen and a.keyboard_focus and a.dock_focus == p) c.rounded(.{ .x = panel.x - 2, .y = panel.y - 2, .w = panel.w + 4, .h = panel.h + 4 }, ui.Dock.radius + 2, theme.ring);
             var face = c;
@@ -262,6 +281,8 @@ const App = struct {
             face.rounded(panel, ui.Dock.radius, ui.blend(theme.panel, theme.background, 0.45));
             a.dock.drawGrip(face, p, panel.x + 12, panel.y + 9, theme);
             face.text(panel.x + 14 + a.dock.titleShift(p), panel.y + 9, title, if (a.dockTitle(p).contains(a.pointer_x, a.pointer_y) or moving == p) theme.ink else theme.muted);
+            const close = ui.Dock.closeRect(panel);
+            if (a.dock.count() > 1) a.dock.drawClose(face, p, close, close.contains(a.pointer_x, a.pointer_y), theme);
         }
         if (a.dock_divider) |divider| ui.Dock.drawDivider(c, a.dock.dividerRect(a.dock.rects(r), divider), a.dock.axis(divider), theme);
         if (a.dock_drop) |drop| ui.Dock.drawDrop(c, a.dock.previewRect(r, drop), theme);
@@ -288,10 +309,11 @@ const App = struct {
             },
         };
         const divider = a.dock.dividerAt(r, x, y);
-        const title = if (divider == null) a.dockTitleAt(x, y) else null;
+        const title_row = if (divider == null) a.dockRowAt(x, y) else null;
         const changed = !std.meta.eql(divider, a.dock_divider);
         a.dock_divider = divider;
-        return a.dock.hoverTitle(title) or changed;
+        // The close button brightens under the pointer, so motion along the row redraws.
+        return a.dock.hoverTitle(title_row) or changed or title_row != null;
     }
 
     /// Starts moving a panel by its title, or resizing by a gap. Returns whether it did.
@@ -299,6 +321,11 @@ const App = struct {
         const r = a.specimen();
         if (a.dock.dividerAt(r, x, y)) |divider| {
             a.dock_press = .{ .divider = divider };
+            return true;
+        }
+        if (a.dockCloseAt(x, y)) |p| {
+            _ = a.dock.hide(r, p);
+            a.dockFocusShown();
             return true;
         }
         if (a.dockTitleAt(x, y)) |p| {
@@ -327,9 +354,29 @@ const App = struct {
         return if (press == .panel) press.panel.panel else null;
     }
 
+    /// Keeps keyboard focus on a panel that's shown.
+    fn dockFocusShown(a: *App) void {
+        var p = a.dock_focus;
+        for (0..dock_titles.len) |_| {
+            if (a.dock.shown(p)) break;
+            p = (p + 1) % @as(ui.Dock.Panel, dock_titles.len);
+        }
+        a.dock_focus = p;
+    }
+
     /// Arrow keys move between panels; Shift and an arrow docks the focused panel
-    /// along that edge, as dragging it there would.
+    /// along that edge, as dragging it there would. Delete hides the focused
+    /// panel, and Insert shows the hidden ones where they were.
     fn dockKey(a: *App, code: s.SDL_Keycode, shift: bool) bool {
+        if (code == s.SDLK_DELETE) {
+            _ = a.dock.hide(a.specimen(), a.dock_focus);
+            a.dockFocusShown();
+            return true;
+        }
+        if (code == s.SDLK_INSERT) {
+            for (0..dock_titles.len) |i| a.dock.show(a.specimen(), @intCast(i), .{ .target = null, .side = .right });
+            return true;
+        }
         const side: ui.Dock.Side = switch (code) {
             s.SDLK_LEFT => .left,
             s.SDLK_RIGHT => .right,
@@ -342,7 +389,11 @@ const App = struct {
         } else {
             const count: ui.Dock.Panel = dock_titles.len;
             const forward = side == .right or side == .bottom;
-            a.dock_focus = if (forward) (a.dock_focus + 1) % count else (a.dock_focus + count - 1) % count;
+            // Hidden panels are skipped.
+            for (0..count) |_| {
+                a.dock_focus = if (forward) (a.dock_focus + 1) % count else (a.dock_focus + count - 1) % count;
+                if (a.dock.shown(a.dock_focus)) break;
+            }
         }
         return true;
     }
@@ -2312,7 +2363,7 @@ const ExplorerAccess = struct {
                     break :blk ui.AccessibleNode{ .role = .toggle_button, .name = d.format(&date_label), .disabled = false, .focused = focused and grid.cursor.day == i + 1, .pressed = if (grid.selected) |chosen| std.meta.eql(chosen, d) else false };
                 },
                 .list_box => app.clips.child(i, clip_names[i], focused),
-                .dock => ui.AccessibleNode{ .name = App.dock_titles[i], .role = .group, .disabled = false, .focused = focused and app.dock_focus == i },
+                .dock => ui.AccessibleNode{ .name = App.dock_titles[i], .role = .group, .disabled = !app.dock.shown(@intCast(i)), .focused = focused and app.dock_focus == i },
                 .property_list => ui.AccessibleNode{ .name = ui.PropertyList.entryName(clip_properties[i], &a.entry_name), .role = .label, .disabled = false, .focused = false },
                 .sidebar => ui.AccessibleNode{ .name = app.sidebar.label(i), .role = .toggle_button, .pressed = if (i == 0) app.sidebar.expanded else i == app.sidebar.selected + 1, .disabled = false, .focused = focused and i == app.sidebar.focus },
                 .scroll_area => ui.AccessibleNode{ .name = app.scroll.rows[app.scroll.first + i], .role = .label, .disabled = false, .focused = false },
