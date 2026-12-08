@@ -85,6 +85,7 @@
             checkPhase = verify;
             installPhase = "test -x $out/bin/chezui-explorer";
             meta.mainProgram = "chezui-explorer";
+            meta.license = pkgs.lib.licenses.mit;
           };
         in
         {

@@ -51,3 +51,7 @@ Motion follows Coss: popups fade from 98% scale in 150 ms, dialogs and sheets ta
 `src/root.zig` exposes the `chezui` module. Applications that render with SDL3 also import `chezui-sdl` from `src/backends/sdl/`: `Surface` opens a high-density window with the GPU shape shader and the bundled font, `Canvas` draws the controls, and `c` is the SDL3 API. Pass `-Dsdl-include`, `-Dsdl-lib`, and `-Dttf-prefix` to the dependency when SDL3 is outside the default search paths. Controls take their bounds, theme, and a drawing backend from the caller. SDL3 belongs to `src/explorer`, not the library. The catalog iterates the public `Component` enum; adding a component requires handling its preview in the explorer's exhaustive switches.
 
 The four visual references are in `design/references/`. The first controls use the view selector's compact spacing, the toolbar's blue selection, and the light dashboard's pill shapes. The trace view is a reference for future dense data components.
+
+## License
+
+ChezUI is released under the [MIT License](LICENSE). The bundled Inter font is under the SIL Open Font License, and the Lucide icons under the ISC License.
